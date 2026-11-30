@@ -4,7 +4,7 @@
    I18N_SUBSET (extracted from the desktop i18n.js — same strings). */
 var WEB_I18N = {
   zh: {
-    webLoginTitle: '标签工具 · 项目管理', webLoginHint: '请先用 Google 账号登录才能使用。你的项目数据保存在你自己的 Google Drive 里。',
+    appTitle: '项目管理', webLoginTitle: '项目管理 · Project Management', webLoginHint: '请先用 Google 账号登录才能使用。你的项目数据保存在你自己的 Google Drive 里。',
     webLoginBtn: '用 Google 登录', webNotConfigured: '本站尚未配置 Google 登录（缺少网页版 Client ID），暂时无法使用。',
     webPickTitle: '选择要打开的项目数据', webPickHint: '在你的 Google Drive 里找到以下由本工具创建的数据。打开共享给你的数据，就能和对方共用同一份项目。',
     webPickOwn: '我的数据', webPickShared: '共享给我', webPickOwner: '来自 {name}',
@@ -41,7 +41,7 @@ var WEB_I18N = {
     webDevSheetMsg: '检测到这是「导出设备表」的回导文件：将按 ID 更新现有设备，新行会添加进来。继续？', webDevDone: '回导完成：更新 {updated}，新增 {added}，跳过 {skipped}', webWizNext: '下一步 →', webPortsSheet: '端口', webLibLoadFail: 'Excel 元件載入失敗，請檢查網絡後再試'
   },
   en: {
-    webLoginTitle: 'Label Tool · Projects', webLoginHint: 'Please sign in with your Google account. Your project data lives in your own Google Drive.',
+    appTitle: 'Project Management', webLoginTitle: 'Project Management', webLoginHint: 'Please sign in with your Google account. Your project data lives in your own Google Drive.',
     webLoginBtn: 'Sign in with Google', webNotConfigured: 'Google sign-in is not configured for this site yet (missing web Client ID).',
     webPickTitle: 'Choose project data to open', webPickHint: 'These datasets were found in your Google Drive. Open a dataset shared with you to work on the same projects together.',
     webPickOwn: 'My data', webPickShared: 'Shared with me', webPickOwner: 'From {name}',
@@ -78,7 +78,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'This looks like an exported device sheet: existing devices will be updated by ID and new rows added. Continue?', webDevDone: 'Device-sheet import done: {updated} updated, {added} added, {skipped} skipped', webWizNext: 'Next →', webPortsSheet: 'Ports', webLibLoadFail: 'Could not load the Excel library. Check your connection and try again.'
   },
   ar: {
-    webLoginTitle: 'أداة الملصقات · المشاريع', webLoginHint: 'سجّل الدخول بحساب Google أولاً. بيانات مشاريعك محفوظة في Google Drive الخاص بك.',
+    appTitle: 'إدارة المشاريع', webLoginTitle: 'إدارة المشاريع', webLoginHint: 'سجّل الدخول بحساب Google أولاً. بيانات مشاريعك محفوظة في Google Drive الخاص بك.',
     webLoginBtn: 'تسجيل الدخول بـ Google', webNotConfigured: 'تسجيل الدخول بـ Google غير مُعدّ لهذا الموقع بعد (ينقص معرّف عميل الويب).',
     webPickTitle: 'اختر بيانات المشروع لفتحها', webPickHint: 'تم العثور على مجموعات البيانات هذه في Google Drive. افتح مجموعة شاركها معك شخص آخر للعمل على نفس المشاريع.',
     webPickOwn: 'بياناتي', webPickShared: 'مشتركة معي', webPickOwner: 'من {name}',
@@ -115,7 +115,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'يبدو أن هذا ملف جدول أجهزة مُصدَّر: سيتم تحديث الأجهزة الحالية حسب المعرف وإضافة الصفوف الجديدة. متابعة؟', webDevDone: 'اكتمل الاستيراد: تم تحديث {updated}، وإضافة {added}، وتخطي {skipped}', webWizNext: 'التالي ←', webPortsSheet: 'المنافذ', webLibLoadFail: 'تعذر تحميل مكتبة Excel. تحقق من الاتصال وحاول مرة أخرى.'
   },
   ko: {
-    webLoginTitle: '라벨 도구 · 프로젝트 관리', webLoginHint: 'Google 계정으로 먼저 로그인하세요. 프로젝트 데이터는 본인의 Google Drive에 저장됩니다.',
+    appTitle: '프로젝트 관리', webLoginTitle: '프로젝트 관리', webLoginHint: 'Google 계정으로 먼저 로그인하세요. 프로젝트 데이터는 본인의 Google Drive에 저장됩니다.',
     webLoginBtn: 'Google로 로그인', webNotConfigured: '이 사이트는 아직 Google 로그인이 설정되지 않았습니다 (웹 Client ID 없음).',
     webPickTitle: '열 프로젝트 데이터 선택', webPickHint: 'Google Drive에서 찾은 데이터입니다. 공유받은 데이터를 열면 같은 프로젝트를 함께 사용할 수 있습니다.',
     webPickOwn: '내 데이터', webPickShared: '공유받음', webPickOwner: '{name} 님 제공',
@@ -152,7 +152,7 @@ var WEB_I18N = {
     webDevSheetMsg: '내보낸 장치 표 파일로 보입니다. 기존 장치는 ID로 업데이트되고 새 행은 추가됩니다. 계속할까요?', webDevDone: '가져오기 완료: 업데이트 {updated}, 추가 {added}, 건너뜀 {skipped}', webWizNext: '다음 →', webPortsSheet: '포트', webLibLoadFail: 'Excel 라이브러리를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.'
   },
   ja: {
-    webLoginTitle: 'ラベルツール・プロジェクト管理', webLoginHint: 'まず Google アカウントでログインしてください。プロジェクトデータはあなたの Google Drive に保存されます。',
+    appTitle: 'プロジェクト管理', webLoginTitle: 'プロジェクト管理', webLoginHint: 'まず Google アカウントでログインしてください。プロジェクトデータはあなたの Google Drive に保存されます。',
     webLoginBtn: 'Google でログイン', webNotConfigured: 'このサイトは Google ログインが未設定です（ウェブ用 Client ID がありません）。',
     webPickTitle: '開くプロジェクトデータを選択', webPickHint: 'Google Drive で見つかったデータです。共有されたデータを開くと、同じプロジェクトを共同で使えます。',
     webPickOwn: '自分のデータ', webPickShared: '共有されたデータ', webPickOwner: '{name} から',
@@ -189,7 +189,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'これはエクスポートしたデバイス表のようです。既存のデバイスはIDで更新され、新しい行は追加されます。続行しますか？', webDevDone: 'インポート完了：更新 {updated}、追加 {added}、スキップ {skipped}', webWizNext: '次へ →', webPortsSheet: 'ポート', webLibLoadFail: 'Excelライブラリを読み込めませんでした。接続を確認して再試行してください。'
   },
   es: {
-    webLoginTitle: 'Label Tool · Proyectos', webLoginHint: 'Inicia sesión con tu cuenta de Google. Tus datos se guardan en tu propio Google Drive.',
+    appTitle: 'Gestión de proyectos', webLoginTitle: 'Gestión de proyectos', webLoginHint: 'Inicia sesión con tu cuenta de Google. Tus datos se guardan en tu propio Google Drive.',
     webLoginBtn: 'Iniciar sesión con Google', webNotConfigured: 'El inicio de sesión de Google aún no está configurado (falta el Client ID web).',
     webPickTitle: 'Elige los datos de proyecto', webPickHint: 'Estos conjuntos se encontraron en tu Google Drive. Abre uno compartido contigo para trabajar en los mismos proyectos.',
     webPickOwn: 'Mis datos', webPickShared: 'Compartido conmigo', webPickOwner: 'De {name}',
