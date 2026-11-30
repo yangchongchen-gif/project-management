@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 /* Label Tool Web — theme mirrors the desktop tool's default (Excel green) theme. */
 :root {
   --accent: #217346; --accent-dark: #185c37; --accent-glow: rgba(33,115,70,.25);
