@@ -10,7 +10,7 @@
    desktop app, add this site's origin under "Authorized JavaScript origins", and
    paste its Client ID below. The web sign-in flow uses ONLY this public Client ID
    (no client secret is used or needed in the browser). */
-var WEB_GOOGLE_CLIENT_ID = '';
+var WEB_GOOGLE_CLIENT_ID = '415609395129-a66nrfs5eqfnk9ckkcdvv1d9ulbc5buq.apps.googleusercontent.com';
 
 var C = window.LTCore;
 var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
