@@ -213,8 +213,8 @@ function setSyncStatus(st) {
   updateRailSync();
 }
 
-/* ---------------- right icon rail (main screens) ----------------
-   Slim fixed rail on the right edge: board / project overview / port query /
+/* ---------------- left icon rail (main screens) ----------------
+   Slim fixed rail on the left edge: board / project overview / port query /
    summary / settlement / sync status, with Settings pinned to the bottom.
    The language switcher lives in the Settings panel (and on the login
    screen pre-login) — there is no standalone header selector anymore. */
