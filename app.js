@@ -10,6 +10,7 @@
    desktop app, add this site's origin under "Authorized JavaScript origins", and
    paste its Client ID below. The web sign-in flow uses ONLY this public Client ID
    (no client secret is used or needed in the browser). */
+var WEB_APP_VERSION = '2.0.0-split-v3181';
 var WEB_GOOGLE_CLIENT_ID = '415609395129-a66nrfs5eqfnk9ckkcdvv1d9ulbc5buq.apps.googleusercontent.com';
 
 var C = window.LTCore;
@@ -69,6 +70,15 @@ function applyLangChrome() {
 function $(id) { return document.getElementById(id); }
 function esc(s) { return C.esc(s); }
 var toastTimer = null;
+function fmtSettled(stamp) {
+  var v = String(stamp || '');
+  if (v.length >= 16) return v.slice(5, 7) + '/' + v.slice(8, 10) + ' ' + v.slice(11, 16);
+  return v;
+}
+function localDateTimeStr() {
+  var d = new Date(), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
 function toast(msg, isErr) {
   var box = $('toast');
   box.textContent = msg;
@@ -102,6 +112,7 @@ function safeFileName(s) { return String(s || '').replace(/[\\/:*?"<>|]/g, '_').
 
 /* ---------------- app state ---------------- */
 var S = {
+  readOnly: false,
   localMode: /[?&]local=1(&|$)/.test(location.search),
   store: null,            // { activeId, projects: [{id,name,data,boardStatus}] }
   meta: loadMeta(),
@@ -114,6 +125,7 @@ var S = {
   pq: null,                   // port query state
   pushTimer: null, retryTimer: null, retryAttempt: 0,
   selectedCardId: null,
+  boardMonth: 'all',
   selectedRoomCardId: null
 };
 function loadMeta() {
@@ -153,6 +165,20 @@ function backupNow(reason) {
 }
 function listBackups() {
   try { var l = JSON.parse(localStorage.getItem(LS_BACKUPS) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+}
+function isRO() { return !!S.readOnly; }
+function applyRoBadge() {
+  var b = $('roBadge');
+  if (b) { b.hidden = !isRO(); b.textContent = isRO() ? t('webReadOnly') : ''; }
+}
+/* Dataset-level read-only detection: the LabelTool folder's
+   capabilities.canEdit is the signal. Re-checked on every dataset open. */
+function checkReadOnly() {
+  if (S.localMode || !S.meta.folderId) { S.readOnly = !!S.meta.readOnly; applyRoBadge(); return Promise.resolve(); }
+  return driveGetMeta(S.meta.folderId).then(function (fm) {
+    S.readOnly = !!(fm && fm.capabilities && fm.capabilities.canEdit === false);
+    S.meta.readOnly = S.readOnly; saveMeta(); applyRoBadge();
+  }).catch(function () { S.readOnly = !!S.meta.readOnly; applyRoBadge(); });
 }
 /* Every data mutation funnels through here: persist locally + schedule a Drive push. */
 function saveStore() {
@@ -248,7 +274,7 @@ function driveDownload(fileId) {
   return driveFetch('/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media').then(function (r) { return r.text(); });
 }
 function driveGetMeta(fileId) {
-  return driveJson('/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,modifiedTime,parents,shared,ownedByMe,owners(displayName,emailAddress)');
+  return driveJson('/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,modifiedTime,parents,shared,ownedByMe,owners(displayName,emailAddress),capabilities(canEdit)');
 }
 function driveUploadMultipart(metadata, contentText, existingId) {
   var boundary = 'ltweb' + Date.now().toString(36);
@@ -260,6 +286,15 @@ function driveUploadMultipart(metadata, contentText, existingId) {
     ? '/upload/drive/v3/files/' + encodeURIComponent(existingId) + '?uploadType=multipart&fields=id,modifiedTime'
     : '/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
   return driveFetch(path, { method: existingId ? 'PATCH' : 'POST', body: body, headers: { 'Content-Type': 'multipart/related; boundary=' + boundary } })
+    .then(function (r) { return r.json(); });
+}
+function driveUploadBlob(metadata, blob) {
+  var boundary = 'ltweb' + Date.now().toString(36);
+  var head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(metadata) + '\r\n'
+    + '--' + boundary + '\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n';
+  var tail = '\r\n--' + boundary + '--';
+  var body = new Blob([head, blob, tail], { type: 'multipart/related; boundary=' + boundary });
+  return driveFetch('/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', body: body, headers: { 'Content-Type': 'multipart/related; boundary=' + boundary } })
     .then(function (r) { return r.json(); });
 }
 function driveCreateFolder() {
@@ -318,16 +353,16 @@ function discoverDatasets() {
 }
 function createDataset() {
   var store = defaultStore();
-  var content = JSON.stringify(store);
   return driveCreateFolder().then(function (folderId) {
-    return driveUploadMultipart({ name: C.DRIVE_FILE_NAME, parents: [folderId] }, content, null).then(function (up) {
-      S.meta.folderId = folderId; S.meta.fileId = up.id;
-      S.meta.lastSyncHash = C.hashContent(content);
-      S.meta.lastSyncRemoteModifiedAt = Date.parse(up.modifiedTime) || Date.now();
+    S.meta.folderId = folderId; S.meta.splitManifest = {}; S.meta.splitMode = false;
+    S.store = store; saveMeta();
+    return uploadSplitTree(store).then(function (manifest) {
+      S.meta.splitMode = true; S.meta.splitManifest = manifest;
+      S.meta.fileId = manifest[C.SPLIT_ROOT_NAME] ? manifest[C.SPLIT_ROOT_NAME].fileId : '';
+      S.meta.lastSyncHash = C.hashContent(JSON.stringify(store));
       S.meta.localModifiedAt = Date.now();
       S.meta.datasetLabel = t('webPickOwn');
       saveMeta();
-      S.store = store;
       writeLocalMirror();
       return store;
     });
@@ -335,10 +370,11 @@ function createDataset() {
 }
 /* Open a chosen dataset: reconcile local mirror vs remote with the desktop sync rules. */
 function openDataset(cand) {
+  if (cand.split) return openSplitDataset(cand);
   S.meta.fileId = cand.fileId; S.meta.folderId = cand.folderId || S.meta.folderId || '';
   S.meta.datasetLabel = cand.own ? t('webPickOwn') : cand.owner;
-  saveMeta();
-  return reconcileWithRemote(cand.store).then(function () { enterBoard(); });
+  S.meta.splitMode = false; saveMeta();
+  return checkReadOnly().then(function () { return reconcileWithRemote(cand.store); }).then(function () { return migrateSplitIfNeeded(); }).then(function () { enterBoard(); });
 }
 function reconcileWithRemote(remoteStore) {
   var remoteText = JSON.stringify(remoteStore);
@@ -354,6 +390,7 @@ function reconcileWithRemote(remoteStore) {
       remoteModifiedAt: remoteModifiedAt,
       lastSyncRemoteModifiedAt: S.meta.lastSyncRemoteModifiedAt != null ? S.meta.lastSyncRemoteModifiedAt : null
     });
+    if (isRO()) { backupNow('pull'); adopt(remoteStore, remoteText); return null; }
     function adopt(store, hashText) {
       S.store = store;
       writeLocalMirror();
@@ -413,14 +450,287 @@ function reconcileWithRemote(remoteStore) {
   });
 }
 
+/* ---------------- split storage Drive layer (shared spec v1) ----------------
+   Layout inside the LabelTool folder: root index + per-project main doc +
+   per-site doc + per-room-month files. The LEGACY combined file
+   `LabelTool 项目数据.json` is never modified or deleted; split wins. */
+function driveCreateFolderIn(parentId, name) {
+  return driveJson('/drive/v3/files', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name, mimeType: 'application/vnd.google-apps.folder', parents: parentId ? [parentId] : [] })
+  }).then(function (r) { return r.id; });
+}
+function driveTrash(fileId) {
+  return driveFetch('/drive/v3/files/' + encodeURIComponent(fileId), {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true })
+  }).then(function (r) { return r.json().catch(function () { return {}; }); });
+}
+var SPLIT_FIELDS = 'files(id,name,mimeType,modifiedTime,parents)';
+function listTree(folderId, prefix, out) {
+  return driveList("'" + folderId + "' in parents and trashed=false", SPLIT_FIELDS).then(function (list) {
+    var subs = [];
+    list.forEach(function (f) {
+      var path = prefix ? prefix + '/' + f.name : f.name;
+      if (f.mimeType === 'application/vnd.google-apps.folder') subs.push(listTree(f.id, path, out));
+      else out.push({ path: path, id: f.id, name: f.name, modifiedTime: f.modifiedTime || '', folderId: folderId });
+    });
+    return Promise.all(subs);
+  }).then(function () { return out; });
+}
+function ensureFolder(parentId, name, cache) {
+  var key = parentId + '|' + name;
+  if (cache[key]) return Promise.resolve(cache[key]);
+  return driveList("'" + parentId + "' in parents and name='" + name.replace(/'/g, "\\'") + "' and mimeType='application/vnd.google-apps.folder' and trashed=false", SPLIT_FIELDS)
+    .then(function (list) {
+      if (list.length) { cache[key] = list[0].id; return list[0].id; }
+      return driveCreateFolderIn(parentId, name).then(function (id) { cache[key] = id; return id; });
+    });
+}
+function ensurePath(folderId, parts, cache) {
+  var p = Promise.resolve(folderId);
+  parts.forEach(function (part) { p = p.then(function (pid) { return ensureFolder(pid, part, cache); }); });
+  return p;
+}
+/* Upload every split file of `store`; returns the new manifest. */
+function uploadSplitTree(store) {
+  var files = C.splitStore(store);
+  var cache = {};
+  var manifest = {};
+  var chain = Promise.resolve();
+  files.forEach(function (f) {
+    chain = chain.then(function () {
+      var parts = f.path.split('/');
+      var fileName = parts.pop();
+      return ensurePath(S.meta.folderId, parts, cache).then(function (parentId) {
+        var text = JSON.stringify(f.json);
+        var existing = (S.meta.splitManifest || {})[f.path];
+        return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, existing ? existing.fileId : null).then(function (up) {
+          manifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.hashContent(text) };
+        });
+      });
+    });
+  });
+  return chain.then(function () { return manifest; });
+}
+function finishSplitAdopt(store, manifest) {
+  backupNow('split');
+  S.store = store;
+  writeLocalMirror();
+  S.meta.splitMode = true;
+  S.meta.splitManifest = manifest;
+  S.meta.fileId = manifest[C.SPLIT_ROOT_NAME] ? manifest[C.SPLIT_ROOT_NAME].fileId : S.meta.fileId;
+  S.meta.localModifiedAt = Date.now();
+  saveMeta();
+  setSyncStatus('synced');
+}
+/* Migration: legacy dataset -> split tree. Legacy file left byte-identical. */
+function migrateSplitIfNeeded() {
+  if (S.localMode || S.meta.splitMode || !S.meta.folderId || !S.store || isRO()) return Promise.resolve();
+  return listTree(S.meta.folderId, '', []).then(function (tree) {
+    if (tree.some(function (f) { return f.path === C.SPLIT_ROOT_NAME; })) return null; // split exists -> split wins
+    return uploadSplitTree(S.store).then(function (manifest) {
+      S.meta.splitMode = true; S.meta.splitManifest = manifest;
+      S.meta.fileId = manifest[C.SPLIT_ROOT_NAME].fileId;
+      saveMeta();
+    });
+  }).catch(function () { /* migration retries next start */ });
+}
+function discoverSplitDatasets() {
+  var q = "name='" + C.SPLIT_ROOT_NAME + "' and trashed=false";
+  return Promise.all([driveList(q, 'files(id,name,modifiedTime,ownedByMe,owners(displayName,emailAddress),parents)'),
+    driveList(q + ' and sharedWithMe=true', 'files(id,name,modifiedTime,ownedByMe,owners(displayName,emailAddress),parents)')])
+    .then(function (rs) {
+      var roots = {};
+      rs[0].concat(rs[1]).forEach(function (f) { roots[f.id] = f; });
+      return Promise.all(Object.keys(roots).map(function (id) {
+        var f = roots[id];
+        return driveDownload(id).then(function (text) {
+          var root = JSON.parse(text);
+          if (!root || root.kind !== 'lt-split-root' || !Array.isArray(root.projects)) return null;
+          // verify one main doc
+          var first = root.projects[0];
+          if (!first) return null;
+          return listTree(f.parents[0], '', []).then(function (tree) {
+            var mainPath = first.folder + '/' + C.sanitizeSplitName(first.name) + '.json';
+            var mainFile = tree.filter(function (x) { return x.path === mainPath; })[0];
+            if (!mainFile) return null;
+            return driveDownload(mainFile.id).then(function (mt) {
+              var main = JSON.parse(mt);
+              if (!main || main.kind !== 'lt-split-main') return null;
+              var owner = (f.owners && f.owners[0]) ? (f.owners[0].displayName || f.owners[0].emailAddress || '') : '';
+              return { split: true, fileId: id, folderId: f.parents[0], own: !!f.ownedByMe, shared: !f.ownedByMe,
+                owner: owner, modifiedTime: f.modifiedTime || '', projects: root.projects.length,
+                label: root.projects.map(function (p) { return p.name; }).join('、'), tree: tree };
+            });
+          });
+        }).catch(function () { return null; });
+      })).then(function (c) { return c.filter(Boolean); });
+    }).catch(function () { return []; });
+}
+function openSplitDataset(cand) {
+  S.meta.folderId = cand.folderId; S.meta.fileId = cand.fileId;
+  return checkReadOnly().then(function () { return openSplitDatasetInner(cand); });
+}
+function openSplitDatasetInner(cand) {
+  S.meta.datasetLabel = cand.own ? t('webPickOwn') : cand.owner;
+  saveMeta();
+  var treeP = cand.tree ? Promise.resolve(cand.tree) : listTree(cand.folderId, '', []);
+  return treeP.then(function (tree) {
+    var jsonFiles = tree.filter(function (f) { return /\.json$/.test(f.name); });
+    return Promise.all(jsonFiles.map(function (f) {
+      return driveDownload(f.id).then(function (text) {
+        var json = null; try { json = JSON.parse(text); } catch (e) { /* ignore */ }
+        return json ? { path: f.path, json: json, id: f.id, modifiedTime: f.modifiedTime } : null;
+      }).catch(function () { return null; });
+    })).then(function (loaded) {
+      var files = loaded.filter(Boolean);
+      var store = C.mergeSplitFiles(files);
+      if (!store) throw new Error('split merge failed');
+      var manifest = {};
+      files.forEach(function (f) {
+        manifest[f.path] = { fileId: f.id, remoteModifiedTime: Date.parse(f.modifiedTime) || 0, hash: C.hashContent(JSON.stringify(f.json)) };
+      });
+      finishSplitAdopt(store, manifest);
+      enterBoard();
+    });
+  });
+}
+/* Split fast open: metadata-only tree listing; download only changed files. */
+function trySplitFastOpen() {
+  var local = loadLocalMirror();
+  if (!S.meta.splitMode || !S.meta.folderId || !local || !S.meta.splitManifest) return Promise.resolve(false);
+  return listTree(S.meta.folderId, '', []).then(function (tree) {
+    var manifest = S.meta.splitManifest;
+    var localFiles = C.splitStore(local);
+    var localByPath = {};
+    localFiles.forEach(function (f) { localByPath[f.path] = f; });
+    var remoteByPath = {};
+    tree.forEach(function (f) { remoteByPath[f.path] = f; });
+    var toPull = [], toPush = [], conflicts = [];
+    Object.keys(remoteByPath).forEach(function (path) {
+      var man = manifest[path], rem = remoteByPath[path];
+      var remoteChanged = !man || (Date.parse(rem.modifiedTime) || 0) !== man.remoteModifiedTime;
+      var lf = localByPath[path];
+      var localChanged = !lf || !man || C.hashContent(JSON.stringify(lf.json)) !== man.hash;
+      if (remoteChanged && localChanged && lf) conflicts.push(path);
+      else if (remoteChanged) toPull.push(path);
+    });
+    Object.keys(localByPath).forEach(function (path) {
+      var man = manifest[path];
+      if (!remoteByPath[path]) { toPush.push(path); return; }
+      if (man && C.hashContent(JSON.stringify(localByPath[path].json)) !== man.hash && toPull.indexOf(path) < 0 && conflicts.indexOf(path) < 0) toPush.push(path);
+    });
+    if (isRO()) toPush = [];
+    if (!toPull.length && !toPush.length && !conflicts.length) {
+      S.store = local; setSyncStatus('synced'); enterBoard(); return true;
+    }
+    var work = Promise.resolve();
+    var pulledFiles = null;
+    if (toPull.length || conflicts.length) {
+      work = work.then(function () {
+        return Promise.all(tree.map(function (f) {
+          var keep = manifest[f.path] && toPull.indexOf(f.path) < 0 && conflicts.indexOf(f.path) < 0;
+          if (keep) {
+            var lf = localByPath[f.path];
+            return Promise.resolve(lf ? { path: f.path, json: lf.json, id: f.id, modifiedTime: f.modifiedTime } : null);
+          }
+          return driveDownload(f.id).then(function (text) {
+            var json = null; try { json = JSON.parse(text); } catch (e) { /* ignore */ }
+            if (conflicts.indexOf(f.path) >= 0 && json) {
+              var localSaved = (localByPath[f.path] && localByPath[f.path].json.savedAt) || 0;
+              if (!isRO() && localSaved >= (Date.parse(f.modifiedTime) || 0)) {
+                toPush.push(f.path);
+                return { path: f.path, json: localByPath[f.path].json, id: f.id, modifiedTime: f.modifiedTime };
+              }
+              var loserText = JSON.stringify(localByPath[f.path].json);
+              var base = f.path.split('/').pop();
+              driveUploadMultipart({ name: C.conflictCopyName(base, new Date()), parents: [f.folderId] }, loserText, null).catch(function () { /* best-effort */ });
+            }
+            return json ? { path: f.path, json: json, id: f.id, modifiedTime: f.modifiedTime } : null;
+          }).catch(function () { return null; });
+        })).then(function (loaded) { pulledFiles = loaded.filter(Boolean); });
+      });
+    }
+    return work.then(function () {
+      var store = local;
+      if (pulledFiles) {
+        var merged = C.mergeSplitFiles(pulledFiles);
+        if (merged) { backupNow('split-pull'); store = merged; }
+      }
+      S.store = store; writeLocalMirror();
+      if (toPush.length) {
+        return uploadSplitTree(store).then(function (man) {
+          S.meta.splitManifest = man; saveMeta(); setSyncStatus('synced'); enterBoard(); return true;
+        });
+      }
+      var man2 = {};
+      tree.forEach(function (f) { man2[f.path] = { fileId: f.id, remoteModifiedTime: Date.parse(f.modifiedTime) || 0, hash: manifest[f.path] ? manifest[f.path].hash : '' }; });
+      (pulledFiles || []).forEach(function (f) { if (man2[f.path]) man2[f.path].hash = C.hashContent(JSON.stringify(f.json)); });
+      S.meta.splitManifest = man2; saveMeta(); setSyncStatus('synced'); enterBoard(); return true;
+    });
+  }).catch(function (err) { if (err && err.reauth) throw err; return false; });
+}
+function pushSplit() {
+  if (isRO()) return Promise.resolve();
+  if (!S.store || !S.meta.folderId) return Promise.resolve();
+  var files = C.splitStore(S.store);
+  var manifest = S.meta.splitManifest || {};
+  var byPath = {};
+  files.forEach(function (f) { byPath[f.path] = f; });
+  var changed = files.filter(function (f) {
+    var man = manifest[f.path];
+    return !man || man.hash !== C.hashContent(JSON.stringify(f.json));
+  });
+  var removed = Object.keys(manifest).filter(function (path) { return !byPath[path]; });
+  if (!changed.length && !removed.length) { setSyncStatus('synced'); return Promise.resolve(); }
+  setSyncStatus('syncing');
+  var cache = {};
+  var chain = Promise.resolve();
+  var newManifest = JSON.parse(JSON.stringify(manifest));
+  changed.forEach(function (f) {
+    chain = chain.then(function () {
+      var parts = f.path.split('/'); var fileName = parts.pop();
+      return ensurePath(S.meta.folderId, parts, cache).then(function (parentId) {
+        var text = JSON.stringify(f.json);
+        var man = newManifest[f.path];
+        return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, man ? man.fileId : null).then(function (up) {
+          newManifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.hashContent(text) };
+        });
+      });
+    });
+  });
+  removed.forEach(function (path) {
+    chain = chain.then(function () {
+      var man = newManifest[path];
+      delete newManifest[path];
+      return man ? driveTrash(man.fileId).catch(function () { /* ignore */ }) : null;
+    });
+  });
+  return chain.then(function () {
+    S.meta.splitManifest = newManifest;
+    S.meta.fileId = newManifest[C.SPLIT_ROOT_NAME] ? newManifest[C.SPLIT_ROOT_NAME].fileId : S.meta.fileId;
+    S.retryAttempt = 0; saveMeta(); setSyncStatus('synced');
+  }).catch(function (err) {
+    if (err && err.reauth) { setSyncStatus('reauth-needed'); toast(t('driveReauthToast'), true); return; }
+    setSyncStatus('offline-pending');
+    var delay = C.nextRetryDelay(S.retryAttempt++);
+    if (S.retryTimer) clearTimeout(S.retryTimer);
+    S.retryTimer = setTimeout(pushNow, delay);
+  });
+}
+
 /* ---------------- push (debounced, offline queue) ---------------- */
 function schedulePush() {
+  if (isRO()) return;
   if (S.localMode || !S.meta.fileId || !S.accessToken) return;
   if (S.pushTimer) clearTimeout(S.pushTimer);
   S.pushTimer = setTimeout(pushNow, 3000);
 }
 function pushNow() {
-  if (S.localMode || !S.meta.fileId || !S.accessToken || !S.store) return Promise.resolve();
+  if (isRO()) return Promise.resolve();
+  if (S.localMode || !S.accessToken || !S.store) return Promise.resolve();
+  if (S.meta.splitMode) return pushSplit();
+  if (!S.meta.fileId) return Promise.resolve();
   var content = JSON.stringify(S.store);
   if (S.meta.lastSyncHash === C.hashContent(content)) { setSyncStatus('synced'); return Promise.resolve(); }
   setSyncStatus('syncing');
@@ -465,6 +775,7 @@ function renderLogin(errMsg) {
    entirely; if only the local side changed, push instead. Any doubt (remote
    changed, file gone, first run) falls back to full discovery + reconcile. */
 function tryFastOpen() {
+  if (S.meta.splitMode) return trySplitFastOpen();
   var local = loadLocalMirror();
   if (!S.meta.fileId || !local || S.meta.lastSyncRemoteModifiedAt == null) return Promise.resolve(false);
   return driveGetMeta(S.meta.fileId).then(function (fm) {
@@ -501,9 +812,9 @@ function onSignedIn() {
   fetchEmail();
   setSyncStatus('syncing');
   $('screen').innerHTML = '<div class="login-wrap"><p class="hint">' + esc(t('webSearching')) + '</p></div>';
-  tryFastOpen().then(function (handled) {
+  checkReadOnly().then(function () { return tryFastOpen(); }).then(function (handled) {
     if (handled) return null;
-    return discoverDatasets();
+    return Promise.all([discoverDatasets(), discoverSplitDatasets()]).then(function (rs) { return rs[1].concat(rs[0]); });
   }).then(function (cands) {
     if (!cands) return; // fast path already entered the board
     setSyncStatus('synced');
@@ -529,7 +840,7 @@ function renderPicker(cands) {
   cands.forEach(function (c, i) {
     html += '<div class="card pick-card' + (i === 0 ? ' sel' : '') + '" data-pick="' + esc(c.fileId) + '">'
       + '<span class="badge' + (c.shared ? ' shared' : '') + '">' + esc(c.shared ? t('webPickShared') : t('webPickOwn')) + '</span> '
-      + '<span class="ttl">' + esc(C.DRIVE_FILE_NAME) + '</span>'
+      + '<span class="ttl">' + esc(c.label || C.DRIVE_FILE_NAME) + '</span>'
       + '<div class="meta">' + (c.shared && c.owner ? esc(t('webPickOwner', { name: c.owner })) + ' · ' : '')
       + esc(t('webPickProjects', { n: c.projects })) + ' · ' + esc(String(c.modifiedTime).slice(0, 16).replace('T', ' ')) + '</div>'
       + '<div class="toolbar"><button type="button" class="btn sm" data-open="' + esc(c.fileId) + '">' + esc(t('webPickOpen')) + '</button></div></div>';
@@ -563,6 +874,8 @@ function renderPicker(cands) {
   });
 }
 function enterBoard() {
+  if (S.localMode) { try { if (localStorage.getItem('labelTool.forceReadOnly') === '1') S.readOnly = true; } catch (e) { /* ignore */ } }
+  applyRoBadge();
   if (!S.store) S.store = loadLocalMirror() || defaultStore();
   $('switchDsBtn').hidden = S.localMode;
   $('signOutBtn').hidden = S.localMode;
@@ -588,7 +901,7 @@ document.addEventListener('DOMContentLoaded', function () {
   $('switchDsBtn').addEventListener('click', function () {
     if (!S.accessToken) { renderLogin(''); return; }
     setSyncStatus('syncing');
-    discoverDatasets().then(function (cands) { setSyncStatus('synced'); renderPicker(cands); })
+    Promise.all([discoverDatasets(), discoverSplitDatasets()]).then(function (rs) { setSyncStatus('synced'); renderPicker(rs[1].concat(rs[0])); })
       .catch(function () { setSyncStatus('offline-pending'); toast(t('driveStatusOffline'), true); });
   });
   $('modalBack').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
@@ -632,72 +945,308 @@ var BOARD_COLS = [
 function boardStatusOf(p) {
   return BOARD_COLS.some(function (c) { return c.id === p.boardStatus; }) ? p.boardStatus : 'backlog';
 }
+/* ==================== Kanban board: room day-batch cards ==================== */
+function allBatchCards() {
+  var out = [];
+  (S.store ? S.store.projects : []).forEach(function (p) {
+    (p.data.rooms || []).forEach(function (room) {
+      C.roomBatches(p, room).forEach(function (b) { out.push(b); });
+    });
+  });
+  return out;
+}
+function enterRoom(pid, roomId) {
+  if (!S.store.projects.some(function (p) { return p.id === pid; })) return;
+  S.store.activeId = pid;
+  S.roomSel = {};
+  saveStore();
+  renderRoom(roomId);
+}
+function enterRoomPq(pid, roomId) {
+  if (!S.store.projects.some(function (p) { return p.id === pid; })) return;
+  S.store.activeId = pid;
+  saveStore();
+  var d = data();
+  var room = d ? C.roomById(d, roomId) : null;
+  S.pq = { stage: 'table', siteId: room ? room.siteId : null, roomId: roomId, q: '', filter: null, autoNum: false };
+  renderPortQuery();
+}
+function closeCardMenu() { var m = $('cardMenu'); if (m) m.remove(); }
+function openDotsMenu(anchor, items) {
+  closeCardMenu();
+  var menu = document.createElement('div');
+  menu.className = 'card-menu';
+  menu.id = 'cardMenu';
+  var rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 190)) + 'px';
+  menu.style.top = (rect.bottom + 4) + 'px';
+  menu.innerHTML = items.map(function (it, i) {
+    return '<button type="button" data-ditem="' + esc(it.act) + '" data-didx="' + i + '">' + esc(it.label) + '</button>';
+  }).join('');
+  document.body.appendChild(menu);
+  menu.querySelectorAll('[data-ditem]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var it = items[parseInt(b.getAttribute('data-didx'), 10)];
+      closeCardMenu();
+      if (it && it.fn) it.fn();
+    });
+  });
+  setTimeout(function () {
+    document.addEventListener('click', function h(e) {
+      if (!menu.contains(e.target)) { closeCardMenu(); document.removeEventListener('click', h); }
+    });
+  }, 0);
+}
+function openCardMenu(anchor, info) {
+  closeCardMenu();
+  var menu = document.createElement('div');
+  menu.className = 'card-menu';
+  menu.id = 'cardMenu';
+  var rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, rect.right - 170) + 'px';
+  menu.style.top = (rect.bottom + 4) + 'px';
+  menu.innerHTML = '<button type="button" data-mact="open">' + esc(t('boardOpen')) + '</button>'
+    + '<button type="button" data-mact="pq">' + esc(t('webPortQuery')) + '</button>'
+    + (isRO() ? ''
+      : '<button type="button" data-mact="rename">' + esc(t('rename')) + '</button>'
+      + '<button type="button" data-mact="export">' + esc(t('exportBtn')) + '</button>'
+      + '<button type="button" data-mact="delete">' + esc(t('deleteBtn')) + '</button>');
+  document.body.appendChild(menu);
+  menu.querySelectorAll('[data-mact]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var act = b.getAttribute('data-mact');
+      closeCardMenu();
+      if (act === 'open') enterRoom(info.projectId, info.roomId);
+      else if (act === 'pq') enterRoomPq(info.projectId, info.roomId);
+      else if (act === 'rename') boardRenameProject(info.projectId);
+      else if (act === 'export') boardExportProject(info.projectId);
+      else if (act === 'delete') boardDeleteProject(info.projectId);
+    });
+  });
+  setTimeout(function () {
+    document.addEventListener('click', function h(e) {
+      if (!menu.contains(e.target)) { closeCardMenu(); document.removeEventListener('click', h); }
+    });
+  }, 0);
+}
+/* Month-card menu: 月结 (monthly settlement for the card's room+month) and
+   团队结算 (team settlement on a weekly/biweekly period). */
+function openMonthCardMenu(anchor, info) {
+  closeCardMenu();
+  var items = [
+    { act: 'settle', label: t('webMonthSettle') },
+    { act: 'teamsettle', label: t('webTeamSettle') }
+  ];
+  var menu = document.createElement('div');
+  menu.className = 'card-menu';
+  menu.id = 'cardMenu';
+  var rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, rect.right - 170) + 'px';
+  menu.style.top = (rect.bottom + 4) + 'px';
+  menu.innerHTML = items.map(function (it) {
+    return '<button type="button" data-mitem="' + it.act + '">' + esc(it.label) + '</button>';
+  }).join('');
+  document.body.appendChild(menu);
+  menu.querySelectorAll('[data-mitem]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var act = b.getAttribute('data-mitem');
+      closeCardMenu();
+      if (act === 'settle') openMonthSettlement(info);
+      else if (act === 'teamsettle') openTeamSettlement(info);
+    });
+  });
+  setTimeout(function () {
+    document.addEventListener('click', function h(e) {
+      if (!menu.contains(e.target)) { closeCardMenu(); document.removeEventListener('click', h); }
+    });
+  }, 0);
+}
+function openMonthSettlement(info) {
+  var p = S.store.projects.filter(function (x) { return x.id === info.projectId; })[0];
+  if (!p) return;
+  S.store.activeId = p.id;
+  var room = C.roomById(p.data, info.roomId);
+  if (!room) return;
+  saveStore();
+  S.settleF = { kind: '', u: '', model: '', room: room.name, month: info.month };
+  S.settleMode = 'month';
+  renderSettle();
+}
+function openTeamSettlement(info) {
+  var p = S.store.projects.filter(function (x) { return x.id === info.projectId; })[0];
+  if (!p) return;
+  S.store.activeId = p.id;
+  var room = C.roomById(p.data, info.roomId);
+  if (!room) return;
+  saveStore();
+  S.settleF = { kind: '', u: '', model: '', room: room.name, month: '' };
+  S.settleMode = 'team';
+  S.teamCycle = 'week';
+  S.teamStart = C.periodStart('week', C.today());
+  renderSettle();
+}
+function knownInstallers() {
+  var seen = {}, out = [];
+  (S.store ? S.store.projects : []).forEach(function (p) {
+    (p.data.rooms || []).forEach(function (room) {
+      Object.keys(room.batchInstaller || {}).forEach(function (k) {
+        var v = room.batchInstaller[k];
+        if (v && !seen[v]) { seen[v] = 1; out.push(v); }
+      });
+    });
+  });
+  return out;
+}
+function installerDialog(info, onOk) {
+  var d = data();
+  var p = S.store.projects.filter(function (x) { return x.id === info.projectId; })[0];
+  var room = p ? C.roomById(p.data, info.roomId) : null;
+  var cur = (room && room.batchInstaller && room.batchInstaller[info.date]) || '';
+  var chips = knownInstallers().map(function (n) {
+    return '<button type="button" class="btn ghost sm" data-chip="' + esc(n) + '">' + esc(n) + '</button>';
+  }).join(' ');
+  var box = openModal(modalHead(t('webInstallerTitle'))
+    + '<div class="frow"><label>' + esc(t('webInstallerTitle')) + '</label><input type="text" id="instName" value="' + esc(cur) + '" placeholder="' + esc(t('webInstallerPh')) + '"></div>'
+    + (chips ? '<div class="frow"><label>' + esc(t('webInstallerQuick')) + '</label><span>' + chips + '</span></div>' : '')
+    + '<div class="mfoot"><button type="button" class="btn ghost" id="instCancel">' + esc(t('cancel')) + '</button>'
+    + '<button type="button" class="btn" id="instOk">' + esc(t('ok')) + '</button></div>');
+  var inp = box.querySelector('#instName');
+  inp.focus();
+  box.querySelectorAll('[data-chip]').forEach(function (c) {
+    c.addEventListener('click', function () { inp.value = c.getAttribute('data-chip'); inp.focus(); });
+  });
+  box.querySelector('#instCancel').addEventListener('click', function () { closeModal(); onOk(null); });
+  box.querySelector('#instOk').addEventListener('click', function () { var v = inp.value.trim(); closeModal(); onOk(v); });
+}
+function setBatchStatus(info, col, installerName) {
+  if (isRO()) return;
+  var p = S.store.projects.filter(function (x) { return x.id === info.projectId; })[0];
+  if (!p) return;
+  var room = C.roomById(p.data, info.roomId);
+  if (!room) return;
+  if (!room.batchStatus) room.batchStatus = {};
+  if (info.month) {
+    C.roomBatches(p, room).filter(function (b) { return b.month === info.month; }).forEach(function (b) {
+      room.batchStatus[b.date] = col;
+    });
+  } else {
+    room.batchStatus[info.date] = col;
+    if (col === 'done') C.stampBatchDone(room, info.date, C.today());
+    if (installerName != null) {
+      if (!room.batchInstaller) room.batchInstaller = {};
+      if (installerName) room.batchInstaller[info.date] = installerName; else delete room.batchInstaller[info.date];
+    }
+  }
+  saveStore();
+}
 function renderBoard() {
   S.screen = { name: 'board' };
+  var batches = allBatchCards();
+  var months = [];
+  batches.forEach(function (b) { if (months.indexOf(b.month) < 0) months.push(b.month); });
+  months.sort();
+  if (S.boardMonth && S.boardMonth !== 'all' && months.indexOf(S.boardMonth) < 0) S.boardMonth = 'all';
+  var mf = S.boardMonth || 'all';
+  var shown = batches.filter(function (b) { return mf === 'all' || b.month === mf; });
+  var monthOpts = '<option value="all"' + (mf === 'all' ? ' selected' : '') + '>' + esc(t('settleFilterAll')) + '</option>'
+    + months.map(function (m) { return '<option value="' + m + '"' + (mf === m ? ' selected' : '') + '>' + m + '</option>'; }).join('');
   var html = '<div class="toolbar"><h2 style="margin:0">' + esc(t('boardTitle')) + '</h2><div class="spacer"></div>'
+    + '<label class="small">' + esc(t('webBoardShow')) + ' <select class="inp" id="boardMonthSel">' + monthOpts + '</select></label>'
     + '<button type="button" class="btn ghost" id="boardRestoreBtn">' + esc(t('boardRestore')) + '</button>'
     + '<button type="button" class="btn ghost" id="boardImportBtn">' + esc(t('boardImport')) + '</button>'
-    + '<button type="button" class="btn" id="boardNewBtn">' + esc(t('boardNewProject')) + '</button>'
+    + (isRO() ? '' : '<button type="button" class="btn" id="boardNewBtn">' + esc(t('webNewBtn')) + '</button>')
     + '<input type="file" id="boardImportFile" accept=".json,application/json" hidden></div>';
   html += '<div class="board" id="boardEl">';
+  var doneCards = C.monthCards(shown);
   BOARD_COLS.forEach(function (col) {
-    var cards = S.store.projects.filter(function (p) { return boardStatusOf(p) === col.id; });
-    html += '<section class="bcol" data-col="' + col.id + '"><div class="bcol-head"><span>' + esc(t(col.key)) + '</span><span class="cnt">' + cards.length + '</span></div><div class="bcol-body">';
-    if (!cards.length) html += '<div class="empty-note">' + esc(t('boardEmpty')) + '</div>';
-    cards.forEach(function (p) {
-      var sum = C.projectSummary(p.data);
-      var pct = sum.devices ? Math.round(sum.done / sum.devices * 100) : 0;
-      html += '<article class="pcard' + (S.selectedCardId === p.id ? ' sel' : '') + '" data-card="' + esc(p.id) + '">'
-        + '<div class="pname">' + esc(p.name) + '</div>'
-        + '<div class="pmeta">' + esc(t('boardCardRooms', { sites: sum.sites, rooms: sum.rooms })) + ' · ' + sum.racks + ' ' + esc(t('elevStatRacks')) + '</div>'
-        + '<div class="pmeta">' + esc(t('boardCardDevices', { done: sum.done, total: sum.devices })) + '</div>'
-        + '<div class="pbar"><i style="width:' + pct + '%"></i></div>'
-        + '<div class="pactions">'
-        + '<button type="button" class="btn sm" data-act="open" data-id="' + esc(p.id) + '">' + esc(t('boardOpen')) + '</button>'
-        + '<button type="button" class="btn ghost sm" data-act="rename" data-id="' + esc(p.id) + '">' + esc(t('rename')) + '</button>'
-        + '<button type="button" class="btn ghost sm" data-act="export" data-id="' + esc(p.id) + '">' + esc(t('exportBtn')) + '</button>'
-        + '<button type="button" class="btn danger sm" data-act="delete" data-id="' + esc(p.id) + '">' + esc(t('deleteBtn')) + '</button>'
-        + '</div></article>';
-    });
-    html += '</div></section>';
+    var cardsHtml = '';
+    var count = 0;
+    if (col.id === 'done') {
+      count = doneCards.length;
+      doneCards.forEach(function (c) {
+        var key = c.projectId + '|' + c.roomId + '|' + c.month;
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + '" data-mcard="' + esc(key) + '">'
+          + (isRO() ? '' : '<button type="button" class="card-dots" data-mdots="' + esc(key) + '">···</button>')
+          + '<div class="pname">' + esc(c.projectName) + '</div>'
+          + '<div class="pmeta">' + esc(c.siteName) + '-' + esc(c.roomName) + '</div>'
+          + '<div class="pmeta med">' + esc(c.roomName) + ' - ' + esc(t('webMonthLabel', { m: parseInt(c.month.slice(5), 10) })) + ' '
+          + (c.settledAt ? esc(t('webSettled')) + ' ' + esc(fmtSettled(c.settledAt)) : esc(t('webUnsettled'))) + '</div>'
+          + c.modelList.map(function (mm) { return '<div class="pmeta dark">' + esc(mm.model) + ' ' + mm.u + 'U ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
+          + (c.setLines || []).map(function (sl) { return '<div class="pmeta">RS' + sl.size + ' - ' + sl.count + ' set</div>'; }).join('')
+          + (c.rackRange ? '<div class="pmeta">' + esc(c.rackRange) + '</div>' : '')
+          + '<div class="pmeta">' + c.count + esc(t('webUnitTai')) + '</div>'
+          + '</article>';
+      });
+    } else {
+      var colBatches = shown.filter(function (b) { return b.status === col.id; });
+      count = colBatches.length;
+      colBatches.forEach(function (b) {
+        var key = b.projectId + '|' + b.roomId + '|' + b.date;
+        var md = parseInt(b.date.slice(5, 7), 10) + '/' + parseInt(b.date.slice(8), 10);
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + '" data-bcard="' + esc(key) + '">'
+          + '<button type="button" class="card-dots" data-dots="' + esc(key) + '">···</button>'
+          + '<div class="pname">' + esc(b.projectName) + '</div>'
+          + '<div class="pmeta">' + esc(b.siteName) + ' · ' + esc(b.roomName) + '</div>'
+          + '<div class="pmeta">' + md + '：+' + b.count + esc(t('webUnitTai')) + '</div>'
+          + (b.rackRange ? '<div class="pmeta">' + esc(b.rackRange) + '</div>' : '')
+          + b.models.map(function (mm) { return '<div class="pmeta">' + mm.u + 'U ' + esc(mm.model) + ' ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
+          + (b.installer ? '<div class="pmeta">' + esc(t('webInstallerLabel')) + esc(b.installer) + '</div>' : '')
+          + (b.teamNote ? '<div class="pmeta team-note">' + esc(b.teamNote) + '</div>' : '')
+          + '</article>';
+      });
+    }
+    html += '<section class="bcol" data-col="' + col.id + '"><div class="bcol-head"><span>' + esc(t(col.key)) + '</span><span class="cnt">' + count + '</span></div><div class="bcol-body">'
+      + (cardsHtml || '<div class="empty-note">' + esc(t('boardEmpty')) + '</div>') + '</div></section>';
   });
   html += '</div>';
   $('screen').innerHTML = html;
 
-  $('boardNewBtn').addEventListener('click', boardNewProject);
+  var bnb = $('boardNewBtn'); if (bnb) bnb.addEventListener('click', boardNewProject);
   $('boardImportBtn').addEventListener('click', function () { $('boardImportFile').click(); });
   $('boardImportFile').addEventListener('change', function () {
     if (this.files && this.files[0]) importRackJsonFile(this.files[0]);
     this.value = '';
   });
   $('boardRestoreBtn').addEventListener('click', boardRestoreModal);
-  $('screen').querySelectorAll('.pcard').forEach(function (card) {
-    var pid = card.getAttribute('data-card');
+  var ms = $('boardMonthSel');
+  if (ms) ms.addEventListener('change', function () { S.boardMonth = this.value; renderBoard(); });
+  function infoOf(key, isMonth) {
+    var parts = key.split('|');
+    return { projectId: parts[0], roomId: parts[1], date: isMonth ? null : parts[2], month: isMonth ? parts[2] : null };
+  }
+  $('screen').querySelectorAll('[data-bcard],[data-mcard]').forEach(function (card) {
+    var isMonth = card.hasAttribute('data-mcard');
+    var key = card.getAttribute(isMonth ? 'data-mcard' : 'data-bcard');
+    var info = infoOf(key, isMonth);
+    if (!isMonth) { var bb = batches.filter(function (x) { return x.projectId === info.projectId && x.roomId === info.roomId && x.date === info.date; })[0]; if (bb) info.status = bb.status; }
     card.addEventListener('click', function (e) {
       if (e.target.closest('button')) return;
-      S.selectedCardId = pid;
-      $('screen').querySelectorAll('.pcard').forEach(function (x) { x.classList.toggle('sel', x.getAttribute('data-card') === pid); });
+      S.selectedCardId = key;
+      $('screen').querySelectorAll('.pcard').forEach(function (x) { x.classList.toggle('sel', x === card); });
     });
     card.addEventListener('dblclick', function (e) {
       if (e.target.closest('button')) return;
-      openProject(pid);
+      enterRoom(info.projectId, info.roomId);
     });
-    attachCardDrag(card, pid);
+    attachBatchDrag(card, info);
   });
-  $('screen').querySelectorAll('[data-act]').forEach(function (b) {
-    b.addEventListener('click', function (e) {
+  $('screen').querySelectorAll('[data-dots]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
       e.stopPropagation();
-      var id = b.getAttribute('data-id'), act = b.getAttribute('data-act');
-      if (act === 'open') openProject(id);
-      else if (act === 'rename') boardRenameProject(id);
-      else if (act === 'export') boardExportProject(id);
-      else if (act === 'delete') boardDeleteProject(id);
+      openCardMenu(btn, infoOf(btn.getAttribute('data-dots'), false));
+    });
+  });
+  $('screen').querySelectorAll('[data-mdots]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openMonthCardMenu(btn, infoOf(btn.getAttribute('data-mdots'), true));
     });
   });
 }
-/* Pointer-based drag (mouse + touch): drag a card to another column to change status. */
-function attachCardDrag(card, pid) {
+/* Pointer-based drag (mouse + touch) for batch / month cards. */
+function attachBatchDrag(card, info) {
   card.addEventListener('pointerdown', function (e) {
+    if (isRO()) return; /* read-only: no dragging at all */
     if (e.target.closest('button') || e.button > 0) return;
     var startX = e.clientX, startY = e.clientY, dragging = false, ghost = null;
     function move(ev) {
@@ -724,23 +1273,32 @@ function attachCardDrag(card, pid) {
       if (ghost) ghost.remove();
       card.style.opacity = '';
       $('screen').querySelectorAll('.bcol').forEach(function (c) { c.classList.remove('dragover'); });
-      if (dragging) {
-        var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
-        var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;
-        if (col) {
-          var p = S.store.projects.filter(function (x) { return x.id === pid; })[0];
-          if (p && boardStatusOf(p) !== col.getAttribute('data-col')) {
-            p.boardStatus = col.getAttribute('data-col');
-            saveStore();
-          }
-        }
-        renderBoard();
+      if (!dragging) return;
+      var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
+      var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;
+      if (!col) { renderBoard(); return; }
+      var target = col.getAttribute('data-col');
+      var cur = info.month ? 'done' : (info.status || null);
+      if (!info.month && target === 'progress' && cur !== 'progress') {
+        installerDialog(info, function (name) {
+          if (name === null) { renderBoard(); return; } // cancel: revert, nothing persisted
+          info.status = 'progress';
+          setBatchStatus(info, 'progress', name);
+          renderBoard();
+        });
+        return;
       }
+      if (cur !== target) {
+        if (info.month) setBatchStatus(info, target, null);
+        else { info.status = target; setBatchStatus(info, target, undefined); }
+      }
+      renderBoard();
     }
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
   });
 }
+
 function openProject(id) {
   if (!S.store.projects.some(function (p) { return p.id === id; })) return;
   S.store.activeId = id;
@@ -768,13 +1326,101 @@ function confirmModal(title, msg, okLabel, onOk) {
   box.querySelector('#cfOk').addEventListener('click', function () { closeModal(); onOk(); });
 }
 function boardNewProject() {
-  textPromptModal(t('boardNewProject'), t('projNameLabel'), t('projDefaultName'), function (name) {
-    if (!name) return;
-    var p = { id: C.uid(), name: name, data: C.normalizeData(C.emptyData(), t('elevDefaultSite')), boardStatus: 'backlog' };
-    S.store.projects.push(p);
+  // 新建 dialog: 项目组 -> 机房 -> 房间 (create-or-select each level) + 导入文件
+  var projOpts = S.store.projects.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('')
+    + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
+  var box = openModal(modalHead(t('webNewBtn'))
+    + '<div class="frow"><label>' + esc(t('webLevelProject')) + '</label><select class="inp" id="nwProjSel">' + projOpts + '</select>'
+    + '<input type="text" id="nwProjName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+    + '<div class="frow"><label>' + esc(t('webLevelSite')) + '</label><select class="inp" id="nwSiteSel"></select>'
+    + '<input type="text" id="nwSiteName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+    + '<div class="frow"><label>' + esc(t('webLevelRoom')) + '</label><select class="inp" id="nwRoomSel"></select>'
+    + '<input type="text" id="nwRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" id="nwImport">' + esc(t('webImportFileBtn')) + '</button>'
+    + '<input type="file" id="nwFile" accept=".xlsx,.xls,.csv" hidden>'
+    + '<span class="spacer"></span>'
+    + '<button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<button type="button" class="btn" id="nwOk">' + esc(t('ok')) + '</button></div>');
+  function curProj() {
+    var sel = box.querySelector('#nwProjSel');
+    return S.store.projects.filter(function (p) { return p.id === sel.value; })[0] || null;
+  }
+  function fillSites() {
+    var p = curProj();
+    var sel = box.querySelector('#nwSiteSel');
+    sel.innerHTML = (p ? p.data.sites.map(function (st) { return '<option value="' + esc(st.id) + '">' + esc(st.name) + '</option>'; }).join('') : '')
+      + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
+    box.querySelector('#nwSiteName').style.display = sel.value === '__new__' ? '' : 'none';
+    fillRooms();
+  }
+  function fillRooms() {
+    var p = curProj();
+    var siteSel = box.querySelector('#nwSiteSel');
+    var sel = box.querySelector('#nwRoomSel');
+    var rooms = p ? p.data.rooms.filter(function (r) { return r.siteId === siteSel.value; }) : [];
+    sel.innerHTML = rooms.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('')
+      + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
+    box.querySelector('#nwRoomName').style.display = sel.value === '__new__' ? '' : 'none';
+  }
+  box.querySelector('#nwProjSel').addEventListener('change', function () {
+    box.querySelector('#nwProjName').style.display = this.value === '__new__' ? '' : 'none';
+    fillSites();
+  });
+  box.querySelector('#nwSiteSel').addEventListener('change', function () {
+    box.querySelector('#nwSiteName').style.display = this.value === '__new__' ? '' : 'none';
+    fillRooms();
+  });
+  box.querySelector('#nwRoomSel').addEventListener('change', function () {
+    box.querySelector('#nwRoomName').style.display = this.value === '__new__' ? '' : 'none';
+  });
+  fillSites();
+  function resolveChain() {
+    var projSel = box.querySelector('#nwProjSel');
+    var p;
+    if (projSel.value === '__new__') {
+      var nm = box.querySelector('#nwProjName').value.trim();
+      if (!nm) return null;
+      p = { id: C.uid(), name: nm, data: C.normalizeData(C.emptyData(), t('elevDefaultSite')), boardStatus: 'backlog' };
+      S.store.projects.push(p);
+    } else p = curProj();
+    if (!p) return null;
     S.store.activeId = p.id;
+    var d = p.data;
+    var siteSel = box.querySelector('#nwSiteSel');
+    var site;
+    if (siteSel.value === '__new__') {
+      var sn = box.querySelector('#nwSiteName').value.trim();
+      if (!sn) return null;
+      site = { id: C.uid(), name: sn };
+      d.sites.push(site);
+    } else site = C.siteById(d, siteSel.value) || d.sites[0];
+    var roomSel = box.querySelector('#nwRoomSel');
+    var room;
+    if (roomSel.value === '__new__') {
+      var rn = box.querySelector('#nwRoomName').value.trim();
+      if (!rn) return null;
+      room = d.rooms.filter(function (r) { return r.name === rn && r.siteId === site.id; })[0] || C.addRoom(d, rn, '', 48, '', site.id);
+    } else room = C.roomById(d, roomSel.value);
+    if (!room) return null;
     saveStore();
-    renderBoard();
+    return { project: p, site: site, room: room };
+  }
+  box.querySelector('#nwOk').addEventListener('click', function () {
+    var chain = resolveChain();
+    if (!chain) { toast(t('webNewLevel'), true); return; }
+    closeModal();
+    enterRoom(chain.project.id, chain.room.id);
+  });
+  box.querySelector('#nwImport').addEventListener('click', function () { box.querySelector('#nwFile').click(); });
+  box.querySelector('#nwFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    var chain = resolveChain();
+    if (!chain) { toast(t('webNewLevel'), true); return; }
+    var installDate = C.parseFilenameDate(file.name) || C.today();
+    closeModal();
+    openImportWizard(chain.room.id, { file: file, installDate: installDate });
   });
 }
 function boardRenameProject(id) {
@@ -874,27 +1520,19 @@ function renderProject() {
   if (!p || !d) { renderBoard(); return; }
   C.ensureSites(d);
   var sum = C.projectSummary(d);
-  var html = '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › <b>' + esc(p.name) + '</b></div>'
+  var html = '<div class="toolbar" style="margin:0 0 2px"><button type="button" class="btn ghost sm" id="pjBack">' + esc(t('back')) + '</button></div>'
+    + '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › <b>' + esc(p.name) + '</b></div>'
     + '<div class="toolbar"><h2 style="margin:0">' + esc(p.name) + '</h2>'
-    + '<button type="button" class="btn ghost sm" id="pjRename">' + esc(t('rename')) + '</button><div class="spacer"></div>'
-    + '<button type="button" class="btn ghost" id="pjImport">' + esc(t('webImportExcel')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjExportDev">' + esc(t('webExportDevices')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjExtract">' + esc(t('webExtractPorts')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjPq">' + esc(t('webPortQuery')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjSummary">' + esc(t('webSummary')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjSettle">' + esc(t('webSettle')) + '</button>'
-    + '<button type="button" class="btn ghost" id="pjSaveJson">' + esc(t('elevSaveJsonTitle')) + '</button>'
-    + '<button type="button" class="btn" id="pjAddSite">' + esc(t('webAddSite')) + '</button></div>'
+    + '<button type="button" class="btn ghost sm" id="pjDots" aria-label="···">···</button></div>'
     + '<div class="stat-cards">'
-    + statCard(sum.sites, t('elevAddSiteTitle')) + statCard(sum.rooms, t('elevFldRoom')) + statCard(sum.racks, t('elevStatRacks'))
+    + statCard(sum.sites, t('webStatSites')) + statCard(sum.rooms, t('webStatRooms')) + statCard(sum.racks, t('elevStatRacks'))
     + statCard(sum.devices, t('elevStatDevices')) + statCard(sum.done, t('elevDone'))
     + '</div>';
   d.sites.forEach(function (site) {
     var rooms = d.rooms.filter(function (r) { return r.siteId === site.id; });
     html += '<section class="site-block"><div class="site-head"><span class="sname">' + esc(site.name) + '</span>'
       + '<span class="small">' + esc(t('elevSiteRoomCount', { n: rooms.length })) + '</span>'
-      + '<button type="button" class="btn ghost sm" data-renamesite="' + esc(site.id) + '">' + esc(t('rename')) + '</button>'
-      + '<button type="button" class="btn sm" data-addroom="' + esc(site.id) + '">' + esc(t('webAddRoom')) + '</button></div>'
+      + (isRO() ? '' : '<button type="button" class="btn ghost sm" data-sdots="' + esc(site.id) + '" aria-label="···">···</button>') + '</div>'
       + '<div class="room-grid">';
     if (!rooms.length) html += '<p class="hint">' + esc(t('elevSiteEmpty')) + '</p>';
     rooms.forEach(function (room) {
@@ -905,40 +1543,63 @@ function renderProject() {
         + '<div class="meta">' + st.racks + ' ' + esc(t('elevStatRacks')) + ' · ' + st.devices + ' ' + esc(t('elevStatDevices')) + ' · ' + st.pct + '%</div>'
         + (cc ? '<div class="meta" style="color:var(--danger)">' + esc(t('elevConflictTitle', { n: cc })) + '</div>' : '')
         + '<div class="pbar"><i style="width:' + st.pct + '%"></i></div>'
-        + '<div class="toolbar" style="margin-bottom:0"><button type="button" class="btn sm" data-enterroom="' + esc(room.id) + '">' + esc(t('webEnterRoom')) + '</button>'
-        + '<button type="button" class="btn danger sm" data-delroom="' + esc(room.id) + '">' + esc(t('deleteBtn')) + '</button></div></div>';
+        + '<button type="button" class="card-dots" data-rdots="' + esc(room.id) + '">···</button></div>';
     });
     html += '</div></section>';
   });
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="board"]').addEventListener('click', renderBoard);
-  $('pjRename').addEventListener('click', function () { boardRenameProject(p.id); });
-  $('pjAddSite').addEventListener('click', function () {
+  var pjBk = $('pjBack'); if (pjBk) pjBk.addEventListener('click', renderBoard);
+  function pjAddSiteFlow() {
     textPromptModal(t('elevAddSiteTitle'), t('elevSiteNameLabel'), '', function (name) {
       if (!name) return;
       d.sites.push({ id: C.uid(), name: name });
       saveStore(); renderProject();
     });
+  }
+  var pjActs = {
+    rename: function () { boardRenameProject(p.id); },
+    import: function () { openImportWizard(null); },
+    exportDev: exportDevicesExcel,
+    extract: openExtractModal,
+    pq: function () { S.pq = { stage: 'site', siteId: null, roomId: null, q: '' }; renderPortQuery(); },
+    summary: function () { S.screen = { name: 'summary' }; renderSummary(); },
+    settle: function () { if (S.settleF) S.settleF.month = ''; S.settleMode = 'month'; S.screen = { name: 'settle' }; renderSettle(); },
+    saveJson: function () { boardExportProject(p.id); },
+    addSite: pjAddSiteFlow
+  };
+  $('pjDots').addEventListener('click', function () {
+    /* BD menu keep-set (user, 2026-11-30): 导入 Excel / 总结 / 结算 / 添加机房.
+       导出设备表 is KEPT as a 5th item only because it has no other entry point
+       in the app — removing it would strand the feature (open question). */
+    var items = isRO()
+      ? [
+        { act: 'summary', label: t('webSummary'), fn: pjActs.summary },
+        { act: 'exportDev', label: t('webExportDevices'), fn: pjActs.exportDev }
+      ]
+      : [
+        { act: 'import', label: t('webImportExcel'), fn: pjActs.import },
+        { act: 'summary', label: t('webSummary'), fn: pjActs.summary },
+        { act: 'settle', label: t('webSettle'), fn: pjActs.settle },
+        { act: 'addSite', label: t('webAddSite'), fn: pjActs.addSite },
+        { act: 'exportDev', label: t('webExportDevices'), fn: pjActs.exportDev }
+      ];
+    openDotsMenu(this, items);
   });
-  $('pjImport').addEventListener('click', function () { openImportWizard(null); });
-  $('pjExportDev').addEventListener('click', exportDevicesExcel);
-  $('pjExtract').addEventListener('click', openExtractModal);
-  $('pjPq').addEventListener('click', function () { S.pq = { stage: 'site', siteId: null, roomId: null, q: '' }; renderPortQuery(); });
-  $('pjSummary').addEventListener('click', function () { S.screen = { name: 'summary' }; renderSummary(); });
-  $('pjSettle').addEventListener('click', function () { S.screen = { name: 'settle' }; renderSettle(); });
-  $('pjSaveJson').addEventListener('click', function () { boardExportProject(p.id); });
-  $('screen').querySelectorAll('[data-renamesite]').forEach(function (b) {
+  $('screen').querySelectorAll('[data-sdots]').forEach(function (b) {
     b.addEventListener('click', function () {
-      var site = C.siteById(d, b.getAttribute('data-renamesite'));
+      var site = C.siteById(d, b.getAttribute('data-sdots'));
       if (!site) return;
-      textPromptModal(t('rename'), t('elevSiteNameLabel'), site.name, function (name) {
-        if (!name) return;
-        site.name = name; saveStore(); renderProject();
-      });
+      openDotsMenu(b, [
+        { act: 'renameSite', label: t('rename'), fn: function () {
+          textPromptModal(t('rename'), t('elevSiteNameLabel'), site.name, function (name) {
+            if (!name) return;
+            site.name = name; saveStore(); renderProject();
+          });
+        } },
+        { act: 'addRoom', label: t('webAddRoom'), fn: function () { addRoomModal(site.id); } }
+      ]);
     });
-  });
-  $('screen').querySelectorAll('[data-addroom]').forEach(function (b) {
-    b.addEventListener('click', function () { addRoomModal(b.getAttribute('data-addroom')); });
   });
   $('screen').querySelectorAll('[data-roomcard]').forEach(function (card) {
     var rid = card.getAttribute('data-roomcard');
@@ -953,20 +1614,61 @@ function renderProject() {
       renderRoom(rid);
     });
   });
-  $('screen').querySelectorAll('[data-enterroom]').forEach(function (b) {
-    b.addEventListener('click', function () { S.roomSel = {}; renderRoom(b.getAttribute('data-enterroom')); });
-  });
-  $('screen').querySelectorAll('[data-delroom]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var room = C.roomById(d, b.getAttribute('data-delroom'));
-      if (!room) return;
-      confirmModal(t('deleteBtn'), t('webConfirmDelete', { name: room.name }), t('deleteBtn'), function () {
-        backupNow('delete-room');
-        d.rooms = d.rooms.filter(function (r) { return r.id !== room.id; });
-        saveStore(); renderProject();
-      });
+  $('screen').querySelectorAll('[data-rdots]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openRoomCardMenu(b, b.getAttribute('data-rdots'));
     });
   });
+}
+function deleteRoomById(roomId) {
+  var d = data();
+  var room = d ? C.roomById(d, roomId) : null;
+  if (!room) return;
+  confirmModal(t('deleteBtn'), t('webConfirmDelete', { name: room.name }), t('deleteBtn'), function () {
+    backupNow('delete-room');
+    d.rooms = d.rooms.filter(function (r) { return r.id !== room.id; });
+    saveStore(); renderProject();
+  });
+}
+/* Room-card 「···」 menu (same component/classes as the board card menus):
+   进入 / 删除 — all card-face functions live here now. */
+function openRoomCardMenu(anchor, roomId) {
+  closeCardMenu();
+  var items = [
+    { act: 'enter', label: t('webEnterRoom') },
+    { act: 'elev', label: t('elevName') }
+  ];
+  if (!isRO()) items.push({ act: 'delete', label: t('deleteBtn') });
+  var menu = document.createElement('div');
+  menu.className = 'card-menu';
+  menu.id = 'cardMenu';
+  var rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, rect.right - 170) + 'px';
+  menu.style.top = (rect.bottom + 4) + 'px';
+  menu.innerHTML = items.map(function (it) {
+    return '<button type="button" data-ritem="' + it.act + '">' + esc(it.label) + '</button>';
+  }).join('');
+  document.body.appendChild(menu);
+  menu.querySelectorAll('[data-ritem]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var act = b.getAttribute('data-ritem');
+      closeCardMenu();
+      if (act === 'enter') { S.roomSel = {}; renderRoom(roomId); }
+      else if (act === 'elev') {
+        S.roomSel = {};
+        renderRoom(roomId);
+        var rm = C.roomById(data(), roomId);
+        if (rm && rm.racks.length) openFloatWin(rm, rm.racks.map(function (r) { return r.name; }));
+      }
+      else if (act === 'delete') deleteRoomById(roomId);
+    });
+  });
+  setTimeout(function () {
+    document.addEventListener('click', function h(e) {
+      if (!menu.contains(e.target)) { closeCardMenu(); document.removeEventListener('click', h); }
+    });
+  }, 0);
 }
 function statCard(v, k) { return '<div class="stat-card"><div class="v">' + esc(v) + '</div><div class="k">' + esc(k) + '</div></div>'; }
 function addRoomModal(siteId) {
@@ -1038,7 +1740,8 @@ function renderRoom(roomId) {
   var groups = C.conflictGroups(d).filter(function (g) { return g.some(function (e) { return e.rec.room.id === room.id; }); });
   var cc = groups.length;
   var site = C.siteById(d, room.siteId);
-  var html = '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › '
+  var html = '<div class="toolbar" style="margin:0 0 2px"><button type="button" class="btn ghost sm" id="rmBack">' + esc(t('back')) + '</button></div>'
+    + '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › '
     + '<span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(room.name) + '</b></div>'
     + '<div class="toolbar"><h2 style="margin:0">' + esc(room.name) + '</h2>'
     + (site ? '<span class="small">' + esc(site.name) + '</span>' : '') + '<div class="spacer"></div>'
@@ -1049,11 +1752,15 @@ function renderRoom(roomId) {
     + '<div class="conflict-line">' + esc(t('elevConflictCountLine', { n: cc })).replace(esc(String(cc)), '<span class="n" id="conflictN">' + esc(String(cc)) + '</span>') + '</div>'
     + '<h3>' + esc(t('webSelRacks')) + '</h3><div class="rack-grid">';
   var emittedSets = {};
+  var RACK_ST_KEY = { new: 'webRackStNew', undone: 'webRackStUndone', done: 'webRackStDone' };
+  var RACK_ST_BG = { new: '#5fb878', undone: '#d9f2e0', done: '#eceff1' };
   function rackCell(rk) {
     var hasConf = rk.devices.some(function (dv) { return !!cmap[dv.id]; });
-    return '<div class="rack-cell' + (S.roomSel[rk.name] ? ' sel' : '') + (hasConf ? ' has-conflict' : '') + '" data-rackcell="' + esc(rk.name) + '">'
-      + '<div class="rname">' + esc(rk.name) + (hasConf ? ' <span style="color:var(--danger)">●</span>' : '') + '</div>'
-      + '<div class="rmeta">' + rk.devices.length + ' ' + esc(t('elevStatDevices')) + '</div>'
+    var st = C.rackStatus(d, rk);
+    return '<div class="rack-cell' + (S.roomSel[rk.name] ? ' sel' : '') + (hasConf ? ' has-conflict' : '') + '" data-rackcell="' + esc(rk.name) + '"'
+      + (st ? ' style="background:' + RACK_ST_BG[st] + '"' : '') + '>'
+      + '<div class="rname">' + esc(C.normalizeRackName(rk.name)) + (hasConf ? ' <span style="color:var(--danger)">●</span>' : '') + '</div>'
+      + '<div class="rmeta">' + rk.devices.length + ' ' + esc(t('elevStatDevices')) + (st ? ' · ' + esc(t(RACK_ST_KEY[st])) : '') + '</div>'
       + '<div class="toolbar" style="margin:6px 0 0"><button type="button" class="btn ghost sm" data-modify="' + esc(rk.name) + '">' + esc(t('webModifyRack')) + '</button></div></div>';
   }
   room.racks.forEach(function (rk) {
@@ -1070,20 +1777,57 @@ function renderRoom(roomId) {
     }
   });
   if (!room.racks.length) html += '<p class="hint">' + esc(t('elevRoomEmpty')) + '</p>';
-  html += '</div><div class="selbar"><button type="button" class="btn ghost" id="rmCancelSel">' + esc(t('cancel')) + '</button>'
+  var selCount0 = room.racks.filter(function (r) { return S.roomSel[r.name]; }).length;
+  var devOpts = C.deviceOptions(room).map(function (o) { return '<option value="' + esc(o.label) + '">' + esc(o.label) + '</option>'; }).join('');
+  html += '</div><div class="selbar taskbar">'
+    + '<span class="small" id="rmSelInfo">' + esc(t('webSelectedRacks', { n: selCount0 })) + ' · ' + esc(t('webUndoneDevices', { n: C.roomUndoneCount(room) })) + '</span>'
+    + '<label class="small">' + esc(t('webSelectByDevice')) + ' <select class="inp" id="rmDevSel"><option value="">—</option>' + devOpts + '</select></label>'
+    + '<button type="button" class="btn ghost" id="rmModifySel">' + esc(t('webModifyRack')) + '</button>'
+    + '<button type="button" class="btn ghost" id="rmDoneAll">' + esc(t('webDoneAllRoom')) + '</button>'
+    + '<button type="button" class="btn ghost" id="rmDoneSel">' + esc(t('webDoneSelected')) + '</button>'
+    + '<button type="button" class="btn ghost" id="rmCancelSel">' + esc(t('cancel')) + '</button>'
     + '<button type="button" class="btn fixed-accent" id="rmApply">' + esc(t('webApply')) + '</button></div>';
   $('screen').innerHTML = html;
 
   $('screen').querySelector('[data-nav="board"]').addEventListener('click', renderBoard);
+  var pjBk = $('pjBack'); if (pjBk) pjBk.addEventListener('click', renderBoard);
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
   var cn = $('conflictN');
-  if (cn && cc > 0) cn.addEventListener('click', function () {
-    var first = groups[0];
-    var rackName = first[0].rec.rack.name;
-    var hl = {};
-    groups.forEach(function (g) { g.forEach(function (e) { if (e.rec.rack.name === rackName) hl[e.rec.dev.id] = true; }); });
-    openModifyTable(room.id, rackName, hl);
+  if (cn) cn.addEventListener('click', function () { openCombinedConflictTable(room); });
+  function refreshSelInfo() {
+    var el = $('rmSelInfo');
+    if (el) el.textContent = t('webSelectedRacks', { n: room.racks.filter(function (r) { return S.roomSel[r.name]; }).length }) + ' · ' + t('webUndoneDevices', { n: C.roomUndoneCount(room) });
+  }
+  var devSel = $('rmDevSel');
+  if (devSel) devSel.addEventListener('change', function () {
+    if (!this.value) return;
+    var parts = /^(\d+)U - (.*)$/.exec(this.value);
+    if (!parts) return;
+    S.roomSel = {};
+    C.racksWithDevice(room, parseInt(parts[1], 10), parts[2]).forEach(function (nm) { S.roomSel[nm] = true; });
+    renderRoom(room.id);
   });
+  $('rmModifySel').addEventListener('click', function () {
+    var names = room.racks.map(function (r) { return r.name; }).filter(function (n) { return S.roomSel[n]; });
+    if (!names.length) { toast(t('webSelRacks'), true); return; }
+    openModifyTable(room.id, names.length === 1 ? names[0] : names, null);
+  });
+  $('rmDoneAll').addEventListener('click', function () {
+    room.racks.forEach(function (rk) { rk.devices.forEach(function (dv) { if (!dv.doneAt) dv.doneAt = C.now(); }); });
+    saveStore(); renderRoom(room.id);
+  });
+  $('rmDoneSel').addEventListener('click', function () {
+    var names = room.racks.map(function (r) { return r.name; }).filter(function (n) { return S.roomSel[n]; });
+    if (!names.length) { toast(t('webSelRacks'), true); return; }
+    room.racks.forEach(function (rk) { if (S.roomSel[rk.name]) rk.devices.forEach(function (dv) { if (!dv.doneAt) dv.doneAt = C.now(); }); });
+    saveStore(); renderRoom(room.id);
+  });
+  if (isRO()) {
+    ['rmImport', 'rmExtract', 'rmSets', 'rmAddRack', 'rmModifySel', 'rmDoneAll', 'rmDoneSel'].forEach(function (id) {
+      var el = $(id); if (el) el.style.display = 'none';
+    });
+    $('screen').querySelectorAll('[data-modify]').forEach(function (b) { b.style.display = 'none'; });
+  }
   $('rmAddRack').addEventListener('click', function () {
     textPromptModal(t('elevAddRackTitle'), t('elevFldRack'), '', function (name) {
       if (!name) return;
@@ -1101,6 +1845,7 @@ function renderRoom(roomId) {
       var nm = cell.getAttribute('data-rackcell');
       if (S.roomSel[nm]) delete S.roomSel[nm]; else S.roomSel[nm] = true;
       cell.classList.toggle('sel', !!S.roomSel[nm]);
+      refreshSelInfo();
     });
     cell.addEventListener('dblclick', function () {
       var nm = cell.getAttribute('data-rackcell');
@@ -1224,23 +1969,26 @@ function showDevDetail(room, devId) {
   kv(t('elevFldDoneAt'), dev.doneAt);
   host.innerHTML = '<div class="devdetail"><button type="button" class="x-close" id="ddClose">✕</button>'
     + '<h3>' + esc(dev.model) + '</h3>' + lines
-    + '<div class="dd-btns">'
+    + (isRO() ? '' : '<div class="dd-btns">'
     + '<button type="button" class="btn sm" id="ddPorts">' + esc(t('webEditPorts')) + '</button>'
     + '<button type="button" class="btn ghost sm" id="ddDone">' + esc(dev.doneAt ? t('webCompleted') + ' ✓' : t('webComplete')) + '</button>'
     + '<button type="button" class="btn danger sm" id="ddDel">' + esc(t('webDeleteDev')) + '</button>'
-    + '</div></div>';
+    + '</div>') + '</div>';
   host.querySelector('#ddClose').addEventListener('click', function () { host.innerHTML = ''; });
-  host.querySelector('#ddPorts').addEventListener('click', function () {
+  var ddP = host.querySelector('#ddPorts');
+  if (ddP) ddP.addEventListener('click', function () {
     openEditPorts(dev.id, function () { renderFloatWin(); });
   });
-  host.querySelector('#ddDone').addEventListener('click', function () {
+  var ddD = host.querySelector('#ddDone');
+  if (ddD) ddD.addEventListener('click', function () {
     dev.doneAt = dev.doneAt ? '' : C.now();
     saveStore();
     toast(dev.doneAt ? t('elevCompletedToast') : t('saved'));
     renderFloatWin();
     renderRoom(room.id);
   });
-  host.querySelector('#ddDel').addEventListener('click', function () {
+  var ddX = host.querySelector('#ddDel');
+  if (ddX) ddX.addEventListener('click', function () {
     confirmModal(t('deleteBtn'), t('webConfirmDelete', { name: dev.model + ' @ ' + rack.name + ' RU' + dev.ru }), t('deleteBtn'), function () {
       rack.devices = rack.devices.filter(function (x) { return x.id !== dev.id; });
       saveStore();
@@ -1277,6 +2025,7 @@ function openAddDevice(roomId, rackName) {
     if (C.exactDup(rack, ru, model)) { toast(t('elevDupMsg', { rack: rackName, ru: ru, model: model }), true); return; }
     var ov = C.overlap(rack, ru, u, null);
     if (ov) { toast(t('elevEditRuConflict', { detail: rackName + ' RU' + ov.ru + ' ' + ov.model }), true); return; }
+    var beforeSnap = C.snapshotConflicts(d);
     var dev = C.addDevice(d, rack, {
       model: model, ru: ru, u: u, team: box.querySelector('#adTeam').value.trim(),
       eth0: box.querySelector('#adEth0').value.trim(), eth1: box.querySelector('#adEth1').value.trim(),
@@ -1287,9 +2036,9 @@ function openAddDevice(roomId, rackName) {
     saveStore();
     closeModal();
     toast(t('saved'));
-    if (C.conflictMap(d)[dev.id]) toast(t('elevConflictTitle', { n: C.roomConflictCount(d, room) }), true);
     renderFloatWin();
     renderRoom(room.id);
+    promptNewConflicts(beforeSnap);
   });
 }
 function fldRow(id, label, val) {
@@ -1397,14 +2146,23 @@ function openEditPorts(devId, onSaved) {
 /* ---- modify table (per rack) ---- */
 function openModifyTable(roomId, rackName, highlightIds) {
   var d = data();
+  var mtBeforeSnap = C.snapshotConflicts(d);
   var room = C.roomById(d, roomId);
-  var rack = room ? C.findRack(room, rackName) : null;
+  var rackNames = Array.isArray(rackName) ? rackName : [rackName];
+  var racks = rackNames.map(function (nm) { return room ? C.findRack(room, nm) : null; }).filter(Boolean);
+  var rack = racks[0];
   if (!rack) return;
+  var multi = racks.length > 1;
   var cmap = C.conflictMap(d);
-  var rows = rack.devices.slice().sort(function (a, b) { return b.ru - a.ru; });
+  var rows = [];
+  racks.forEach(function (rk) {
+    rk.devices.slice().sort(function (a, b) { return b.ru - a.ru; }).forEach(function (dv) { rows.push(dv); });
+  });
   function rowHtml(dev, isNew) {
     var hl = dev && ((highlightIds && highlightIds[dev.id]) || cmap[dev.id]);
-    return '<tr' + (hl ? ' class="hl"' : '') + ' data-devrow="' + (dev ? esc(dev.id) : '') + '">'
+    var devRack = dev ? (C.findDevice(d, dev.id) || {}).rack : null;
+    return '<tr' + (hl ? ' class="hl"' : '') + ' data-devrow="' + (dev ? esc(dev.id) : '') + '" data-rackname="' + esc(devRack ? devRack.name : rack.name) + '">'
+      + (multi ? '<td><input type="text" data-c="rack" value="' + esc(devRack ? devRack.name : rack.name) + '"></td>' : '')
       + '<td><input type="number" data-c="ru" value="' + (dev ? dev.ru : '') + '"></td>'
       + '<td><input type="number" data-c="u" value="' + (dev ? dev.u : 1) + '"></td>'
       + '<td><input type="text" data-c="model" value="' + (dev ? esc(dev.model) : '') + '"></td>'
@@ -1416,8 +2174,8 @@ function openModifyTable(roomId, rackName, highlightIds) {
       + '<td><button type="button" class="btn ghost sm" data-rowdone="' + (dev ? esc(dev.id) : '') + '">' + (dev && dev.doneAt ? '✓' : esc(t('webComplete'))) + '</button></td>'
       + '<td><button type="button" class="btn danger sm" data-rowdel="1">✕</button></td></tr>';
   }
-  var head = '<tr><th>' + esc(t('elevFldRu')) + '</th><th>U</th><th>' + esc(t('elevFldModel')) + '</th><th>Eth0</th><th>Eth1</th><th>BMC</th><th>PSU1</th><th>PSU2</th><th>' + esc(t('elevDone')) + '</th><th></th></tr>';
-  var box = openModal(modalHead(t('webRackTableTitle', { rack: rackName }))
+  var head = '<tr>' + (multi ? '<th>' + esc(t('elevFldRack')) + '</th>' : '') + '<th>' + esc(t('elevFldRu')) + '</th><th>U</th><th>' + esc(t('elevFldModel')) + '</th><th>Eth0</th><th>Eth1</th><th>BMC</th><th>PSU1</th><th>PSU2</th><th>' + esc(t('elevDone')) + '</th><th></th></tr>';
+  var box = openModal(modalHead(t('webRackTableTitle', { rack: rackNames.join(', ') }))
     + '<div class="toolbar"><button type="button" class="btn ghost sm" id="mtAddRow">' + esc(t('webAddDevice')) + '</button>'
     + '<button type="button" class="btn ghost sm" id="mtAllDone">' + esc(t('elevBatchDoneBtn')) + '</button></div>'
     + '<div class="tbl-wrap"><table class="tbl" id="mtTable"><thead>' + head + '</thead><tbody>'
@@ -1444,7 +2202,7 @@ function openModifyTable(roomId, rackName, highlightIds) {
     bindRow(tbody);
   });
   box.querySelector('#mtAllDone').addEventListener('click', function () {
-    rack.devices.forEach(function (dv) { if (!dv.doneAt) dv.doneAt = C.now(); });
+    racks.forEach(function (rk) { rk.devices.forEach(function (dv) { if (!dv.doneAt) dv.doneAt = C.now(); }); });
     saveStore();
     openModifyTable(roomId, rackName, highlightIds);
   });
@@ -1456,12 +2214,13 @@ function openModifyTable(roomId, rackName, highlightIds) {
       var ru = parseInt(v('ru'), 10), u = Math.max(1, parseInt(v('u'), 10) || 1), model = v('model');
       if (!model && !v('eth0') && !v('bmc')) return;
       if (!model || !(ru >= 1)) { bad = t('elevFldModel') + ' / ' + t('elevFldRu'); return; }
-      items.push({ id: tr.getAttribute('data-devrow') || '', ru: ru, u: u, model: model, eth0: v('eth0'), eth1: v('eth1'), bmc: v('bmc'), psu1: v('psu1'), psu2: v('psu2') });
+      items.push({ id: tr.getAttribute('data-devrow') || '', rackName: (multi ? v('rack') : '') || tr.getAttribute('data-rackname') || rack.name, ru: ru, u: u, model: model, eth0: v('eth0'), eth1: v('eth1'), bmc: v('bmc'), psu1: v('psu1'), psu2: v('psu2') });
     });
     if (bad) { toast(bad, true); return; }
     for (var i = 0; i < items.length && !bad; i++) {
       for (var j = i + 1; j < items.length; j++) {
         var a = items[i], b2 = items[j];
+        if (a.rackName !== b2.rackName) continue;
         if (a.ru <= b2.ru + b2.u - 1 && b2.ru <= a.ru + a.u - 1) { bad = 'RU' + a.ru + ' ' + a.model + ' ↔ RU' + b2.ru + ' ' + b2.model; break; }
       }
     }
@@ -1475,17 +2234,19 @@ function openModifyTable(roomId, rackName, highlightIds) {
           keep[it.id] = true;
         }
       } else {
-        var nd = C.addDevice(d, rack, it, 0);
+        var targetRack = C.findRack(room, it.rackName) || rack;
+        var nd = C.addDevice(d, targetRack, it, 0);
         keep[nd.id] = true;
       }
       C.libRemember(d, it.model, it.u, 'manual');
     });
-    rack.devices = rack.devices.filter(function (dv) { return keep[dv.id]; });
+    racks.forEach(function (rk) { rk.devices = rk.devices.filter(function (dv) { return keep[dv.id]; }); });
     saveStore();
     closeModal();
     toast(t('saved'));
     renderRoom(room.id);
     if (S_fw) renderFloatWin();
+    promptNewConflicts(mtBeforeSnap);
   });
 }
 /* ---- rack sets editor ---- */
@@ -1607,7 +2368,9 @@ function ensureXLSX() {
 function libFail() { toast(t('webLibLoadFail'), true); }
 function sheetAoa(ws) { return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); }
 var W = null; // wizard state
-function openImportWizard(targetRoomId) {
+function openImportWizard(targetRoomId, opts) {
+  opts = opts || {};
+  if (opts.file) { wizProcessFile(opts.file, targetRoomId, opts.installDate); return; }
   var box = openModal(modalHead(t('webWizTitle'))
     + '<div class="frow"><label>' + esc(t('excelFilter')) + '</label><input type="file" id="wzFile" accept=".xlsx,.xls,.csv"></div>'
     + '<p class="hint" id="wzMsg"></p>'
@@ -1615,23 +2378,26 @@ function openImportWizard(targetRoomId) {
   box.querySelector('#wzFile').addEventListener('change', function () {
     var file = this.files && this.files[0];
     if (!file) return;
-    ensureXLSX().then(function () {
-      var reader = new FileReader();
-      reader.onload = function () {
-        var wb;
-        try { wb = XLSX.read(reader.result, { type: 'array' }); } catch (e) { toast(t('importReadFail', { err: String(e) }), true); return; }
-        var firstAoa = sheetAoa(wb.Sheets[wb.SheetNames[0]]);
-        var dm = C.devSheetMap(firstAoa);
-        if (dm) {
-          confirmModal(t('webWizTitle'), t('webDevSheetMsg'), t('ok'), function () { devSheetImport(dm); });
-          return;
-        }
-        W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, sheetName: wb.SheetNames[0], headerIdx: 0, map: null, step: 'sheet' };
-        wizRender();
-      };
-      reader.readAsArrayBuffer(file);
-    }).catch(libFail);
+    wizProcessFile(file, targetRoomId, C.parseFilenameDate(file.name) || undefined);
   });
+}
+function wizProcessFile(file, targetRoomId, installDate) {
+  ensureXLSX().then(function () {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var wb;
+      try { wb = XLSX.read(reader.result, { type: 'array' }); } catch (e) { toast(t('importReadFail', { err: String(e) }), true); return; }
+      var firstAoa = sheetAoa(wb.Sheets[wb.SheetNames[0]]);
+      var dm = C.devSheetMap(firstAoa);
+      if (dm) {
+        confirmModal(t('webWizTitle'), t('webDevSheetMsg'), t('ok'), function () { devSheetImport(dm); });
+        return;
+      }
+      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, sheetName: wb.SheetNames[0], headerIdx: 0, map: null, step: 'sheet', installDate: installDate || null };
+      wizRender();
+    };
+    reader.readAsArrayBuffer(file);
+  }).catch(libFail);
 }
 function wizSheetsAoa() {
   var out = {};
@@ -1785,6 +2551,7 @@ function wizRoomFor(item) {
 function wizDecide(items) {
   var decisions = [];
   items.forEach(function (it) {
+    it.rackName = C.normalizeRackName(it.rackName);
     var room = wizRoomFor(it);
     var rack = C.findRack(room, it.rackName);
     it._room = room;
@@ -1814,8 +2581,59 @@ function wizDecide(items) {
     wizApply(items, decisions);
   });
 }
+function openCombinedConflictTable(room) {
+  var d = data();
+  var groups = C.conflictGroups(d).filter(function (g) { return g.some(function (e) { return e.rec.room.id === room.id; }); });
+  if (!groups.length) { toast(t('elevConflictNone')); return; }
+  var hl = {}, names = [];
+  groups.forEach(function (g) { g.forEach(function (e) {
+    if (e.rec.room.id !== room.id) return;
+    hl[e.rec.dev.id] = true;
+    if (names.indexOf(e.rec.rack.name) < 0) names.push(e.rec.rack.name);
+  }); });
+  names.sort(C.compareRackNames);
+  openModifyTable(room.id, names, hl);
+}
+/* Post-add safety net: prompt ONLY for conflicts the add introduced (diff vs the
+   pre-add snapshot), computed over the fully merged in-memory store — the month
+   split / board month filter never limit the check. */
+function promptNewConflicts(beforeSnap) {
+  var d = data();
+  if (!d || !beforeSnap) return false;
+  var diffs = C.diffConflicts(beforeSnap, d);
+  if (!diffs.length) return false;
+  var total = diffs.reduce(function (a, x) { return a + x.total; }, 0);
+  var lines = diffs.map(function (x, i) {
+    return '<div class="frow"><label>' + esc(x.room.name) + '</label><span>' + esc(t('elevConflictCountLine', { n: x.total })) + '</span>'
+      + '<button type="button" class="btn sm" data-jump="' + i + '">' + esc(t('webConflictJump')) + '</button></div>';
+  }).join('');
+  var box = openModal(modalHead(t('elevConflictTitle', { n: total }))
+    + '<p class="hint">' + esc(t('webConflictIntro')) + '</p>' + lines
+    + '<div class="mfoot"><button type="button" class="btn" data-close="1">' + esc(t('ok')) + '</button></div>');
+  box.querySelectorAll('[data-jump]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var x = diffs[parseInt(b.getAttribute('data-jump'), 10)];
+      closeModal();
+      S.roomSel = {};
+      renderRoom(x.room.id);
+      openCombinedConflictTable(x.room);
+    });
+  });
+  return true;
+}
+function mergeDuplicateRacks(room) {
+  var byKey = {};
+  room.racks = room.racks.filter(function (rk) {
+    var k = C.rackKey(rk.name);
+    if (byKey[k]) { byKey[k].devices = byKey[k].devices.concat(rk.devices); return false; }
+    byKey[k] = rk; return true;
+  });
+}
 function wizApply(items, decisions) {
   var d = data();
+  var beforeSnap = C.snapshotConflicts(d);
+  d.rooms.forEach(mergeDuplicateRacks);
+  var installDate = (W && W.installDate) || C.today();
   var batch = ++d.batchSeq;
   var decByItem = new Map();
   decisions.forEach(function (dc) { decByItem.set(dc.item, dc); });
@@ -1824,6 +2642,7 @@ function wizApply(items, decisions) {
   items.forEach(function (it) {
     var room = it._room || wizRoomFor(it);
     touchedRooms[room.id] = room;
+    it.rackName = C.normalizeRackName(it.rackName);
     var rack = C.findRack(room, it.rackName) || C.addRack(room, it.rackName);
     var dc = decByItem.get(it);
     if (dc && dc.choice === 'skip') { skipped++; return; }
@@ -1831,7 +2650,7 @@ function wizApply(items, decisions) {
       var ex = dc.existing;
       var keepDone = ex.doneAt;
       Object.assign(ex, C.normalizeDevice({
-        id: ex.id, model: it.model, ru: it.ru, u: it.u, installDate: C.today(), doneAt: keepDone,
+        id: ex.id, model: it.model, ru: it.ru, u: it.u, installDate: installDate, doneAt: keepDone,
         team: it.team, port: it.port, batch: batch, eth0: it.eth0, eth1: it.eth1, bmc: it.bmc, psu1: it.psu1, psu2: it.psu2, extra: {}
       }));
       replaced++;
@@ -1840,7 +2659,8 @@ function wizApply(items, decisions) {
     if (dc && dc.kind === 'occupied' && dc.choice === 'overwrite') {
       rack.devices = rack.devices.filter(function (x) { return x.id !== dc.existing.id; });
     }
-    C.addDevice(d, rack, it, batch);
+    var ndv = C.addDevice(d, rack, it, batch);
+    ndv.installDate = installDate;
     added++;
   });
   Object.keys(touchedRooms).forEach(function (rid) {
@@ -1858,10 +2678,9 @@ function wizApply(items, decisions) {
   saveStore();
   closeModal();
   toast(t('webDone2', { added: added, replaced: replaced, skipped: skipped }));
-  var cc = C.conflictGroups(d).length;
-  if (cc) setTimeout(function () { toast(t('elevConflictTitle', { n: cc }), true); }, 600);
   W = null;
   rerender();
+  promptNewConflicts(beforeSnap);
 }
 /* ---- device-sheet re-import (mirrors desktop elevDevImportUpdate) ---- */
 function devSheetImport(dm) {
@@ -1875,6 +2694,7 @@ function devSheetImport(dm) {
     return room;
   }
   backupNow('devsheet-import');
+  var beforeSnap = C.snapshotConflicts(d);
   for (var ri = 1; ri < aoa.length; ri++) {
     var row = aoa[ri];
     var roomName = cell(row, m.room), rackName = cell(row, m.rack), model = cell(row, m.model);
@@ -1912,6 +2732,7 @@ function devSheetImport(dm) {
   saveStore();
   toast(t('webDevDone', res));
   rerender();
+  promptNewConflicts(beforeSnap);
 }
 /* ---- 提取端口 (retained source sheets + saved maps) ---- */
 function detectHeaderIdx(aoa) {
@@ -1965,7 +2786,7 @@ function openExtractModal() {
 }
 
 /* ==================== port query （端口查询） + print preview ==================== */
-function pqRecords() {
+function pqRecordsRaw() {
   var d = data();
   var rooms = S.pq.roomId ? [C.roomById(d, S.pq.roomId)].filter(Boolean)
     : d.rooms.filter(function (r) { return r.siteId === S.pq.siteId; });
@@ -1985,14 +2806,19 @@ function pqRecords() {
   }
   return rows;
 }
-function pqHeadHtml(tr) {
+function pqRecords() {
+  var rows = pqRecordsRaw();
+  if (S.pq.filter) rows = C.pqFilterRecords(rows, S.pq.filter);
+  return rows;
+}
+function pqHeadHtml(tr, autoNum) {
   function epHead() { return '<th>' + esc(tr('pqColRackLoc')) + '</th><th>RU</th><th>' + esc(tr('pqColPort')) + '</th>'; }
   var h1 = '<tr class="pq-grouprow"><th rowspan="2">' + esc(tr('pqColRoom')) + '</th><th rowspan="2">' + esc(tr('pqColRackLoc')) + '</th><th rowspan="2">RU</th><th rowspan="2">' + esc(tr('pqColDevice')) + '</th>'
-    + '<th colspan="3">Eth0</th><th colspan="3">Eth1</th><th colspan="3">BMC</th><th colspan="2">' + esc(tr('pqPowerName')) + '</th></tr>';
+    + '<th colspan="3">Eth0</th><th colspan="3">Eth1</th><th colspan="3">BMC</th><th colspan="2">' + esc(tr('pqPowerName')) + '</th>' + (autoNum ? '<th rowspan="2">xyz</th>' : '') + '</tr>';
   var h2 = '<tr>' + epHead() + epHead() + epHead() + '<th>' + esc(tr('pqColRpduLoc')) + '</th><th>' + esc(tr('pqColRpduPort')) + '</th></tr>';
   return '<thead>' + h1 + h2 + '</thead>';
 }
-function pqRowHtml(r, cmap, interactive) {
+function pqRowHtml(r, cmap, interactive, xyz) {
   var dev = r.dev;
   var cm = cmap[dev.id] || {};
   function epCells(sv, field) {
@@ -2019,15 +2845,27 @@ function pqRowHtml(r, cmap, interactive) {
   var pCls = 'pq-multi' + (pConf ? ' pq-conflict-cell' : '') + (interactive ? ' pq-editable-cell' : '');
   var pAttr = interactive ? ' data-pqedit="psu" data-devid="' + esc(dev.id) + '"' : '';
   cells += '<td class="' + pCls + '"' + pAttr + '>' + esc(locLines.join('\n')) + '</td><td class="' + pCls + '"' + pAttr + '>' + esc(portLines.join('\n')) + '</td>';
+  if (xyz != null) cells += '<td class="pq-multi pq-xyz">' + esc(xyz) + '</td>';
   return '<tr>' + cells + '</tr>';
 }
-function pqTableHtml(rows, cmap, interactive, tr) {
-  var body = rows.map(function (r) {
-    try { return pqRowHtml(r, cmap || {}, interactive); } catch (e) {
+function pqTableHtml(rows, cmap, interactive, tr, opts) {
+  opts = opts || {};
+  var labels = opts.autoNum ? C.xyzLabels(rows.map(function (r, i) { return { dev: r.dev, _i: (opts.numBase || 0) + i }; }).map(function (x, i) {
+    // xyzLabels numbers by position; rebuild with numBase offset by slicing a padded list
+    return x;
+  })) : null;
+  if (opts.autoNum && opts.numBase) {
+    var padded = [];
+    for (var pi = 0; pi < opts.numBase; pi++) padded.push({ dev: {} });
+    rows.forEach(function (r) { padded.push({ dev: r.dev }); });
+    labels = C.xyzLabels(padded).slice(opts.numBase);
+  }
+  var body = rows.map(function (r, i) {
+    try { return pqRowHtml(r, cmap || {}, interactive, opts.autoNum ? labels[i] : null); } catch (e) {
       return '<tr><td>' + esc(r.room.name) + '</td><td>' + esc(r.rack.name) + '</td><td></td><td>' + esc(r.dev.model || '') + '</td>' + '<td></td>'.repeat(11) + '</tr>';
     }
   }).join('');
-  return '<table class="pq-table">' + pqHeadHtml(tr || t) + '<tbody>' + body + '</tbody></table>';
+  return '<table class="pq-table' + (opts.print ? ' pq-print' : '') + '">' + pqHeadHtml(tr || t, opts.autoNum) + '<tbody>' + body + '</tbody></table>';
 }
 function renderPortQuery() {
   var d = data();
@@ -2037,7 +2875,7 @@ function renderPortQuery() {
   var crumbs = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('pqTitle')) + '</b></div>';
   var html = crumbs;
   if (pq.stage === 'site') {
-    html += '<h3>' + esc(t('pqPickSite')) + '</h3><div class="pq-pick-grid">'
+    html += '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="pqBackProject">' + esc(t('back')) + '</button><h3 style="margin:0">' + esc(t('pqPickSite')) + '</h3></div><div class="pq-pick-grid">'
       + d.sites.map(function (site) {
         var n = d.rooms.filter(function (r) { return r.siteId === site.id; }).length;
         return '<div class="card" data-pqsite="' + esc(site.id) + '"><div class="ttl">' + esc(site.name) + '</div><div class="meta">' + esc(t('elevSiteRoomCount', { n: n })) + '</div>'
@@ -2057,15 +2895,34 @@ function renderPortQuery() {
   } else {
     var rows = pqRecords();
     var cmap = C.conflictMap(d);
-    html += '<div class="toolbar"><button type="button" class="btn ghost sm" id="pqBackRoom">' + esc(t('back')) + '</button>'
-      + '<input type="text" id="pqSearch" placeholder="' + esc(t('webSearchPortsPh')) + '" value="' + esc(pq.q || '') + '" style="flex:1;min-width:160px">'
+    var f = pq.filter || { mode: 'all', value: '', range: '' };
+    var rawRows = pqRecordsRaw();
+    var rackVals = [], rackSeen = {};
+    rawRows.forEach(function (r) { var k = C.rackKey(r.rack.name); if (!rackSeen[k]) { rackSeen[k] = 1; rackVals.push(C.normalizeRackName(r.rack.name)); } });
+    rackVals.sort(C.compareRackNames);
+    var devVals = [];
+    var roomScope = {};
+    rawRows.forEach(function (r) { roomScope[r.room.id] = r.room; });
+    Object.keys(roomScope).forEach(function (rid) { C.deviceOptions(roomScope[rid]).forEach(function (o) { if (devVals.indexOf(o.label) < 0) devVals.push(o.label); }); });
+    var valOpts = (f.mode === 'device' ? devVals : rackVals).map(function (v) { return '<option value="' + esc(v) + '"' + (f.value === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
+    html += '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="pqBackRoom">' + esc(t('back')) + '</button>'
+      + '<input type="text" id="pqSearch" placeholder="' + esc(t('webSearchPortsPh')) + '" value="' + esc(pq.q || '') + '" style="flex:1;min-width:140px">'
+      + '<label class="small"><input type="checkbox" id="pqAutoNum"' + (pq.autoNum ? ' checked' : '') + '> ' + esc(t('webAutoNum')) + '</label>'
       + '<span class="small">' + esc(t('pqCount', { n: rows.length })) + '</span>'
       + '<button type="button" class="btn" id="pqPrintBtn">' + esc(t('pqPrintPreviewBtn')) + '</button></div>'
-      + '<div class="tbl-wrap" id="pqTableWrap">' + (rows.length ? pqTableHtml(rows, cmap, true) : '<p class="hint" style="padding:10px">' + esc(t('pqEmpty')) + '</p>') + '</div>';
+      + '<div class="toolbar taskbar2">'
+      + '<select class="inp" id="pqFMode"><option value="rack"' + (f.mode !== 'device' ? ' selected' : '') + '>' + esc(t('webFilterRackPos')) + '</option><option value="device"' + (f.mode === 'device' ? ' selected' : '') + '>' + esc(t('webFilterDeviceName')) + '</option></select>'
+      + '<select class="inp" id="pqFValue"><option value="">' + esc(t('settleFilterAll')) + '</option>' + valOpts + '</select>'
+      + '<input type="text" id="pqFRange" placeholder="A1-A4" value="' + esc(f.range || '') + '" style="width:110px"' + (f.mode === 'device' ? ' disabled' : '') + '>'
+      + '<button type="button" class="btn sm" id="pqFApply">' + esc(t('webApply')) + '</button>'
+      + '<button type="button" class="btn ghost sm" id="pqFCancel">' + esc(t('cancel')) + '</button></div>'
+      + '<h3 class="pq-title">' + esc(t('pqTitle')) + '</h3>'
+      + '<div class="tbl-wrap" id="pqTableWrap">' + (rows.length ? pqTableHtml(rows, cmap, true, t, { autoNum: !!pq.autoNum }) : '<p class="hint" style="padding:10px">' + esc(t('pqEmpty')) + '</p>') + '</div>';
   }
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
   if (pq.stage === 'site') {
+    var pqBp = $('pqBackProject'); if (pqBp) pqBp.addEventListener('click', renderProject);
     $('screen').querySelectorAll('[data-pqsite]').forEach(function (card) {
       card.addEventListener('click', function (e) { if (!e.target.closest('button')) { pq.siteId = card.getAttribute('data-pqsite'); pq.stage = 'room'; renderPortQuery(); } });
       card.addEventListener('dblclick', function () { pq.siteId = card.getAttribute('data-pqsite'); pq.stage = 'room'; renderPortQuery(); });
@@ -2090,9 +2947,20 @@ function renderPortQuery() {
       pq.q = this.value;
       var rows2 = pqRecords();
       var wrap = $('pqTableWrap');
-      wrap.innerHTML = rows2.length ? pqTableHtml(rows2, C.conflictMap(data()), true) : '<p class="hint" style="padding:10px">' + esc(t('pqEmpty')) + '</p>';
+      wrap.innerHTML = rows2.length ? pqTableHtml(rows2, C.conflictMap(data()), true, t, { autoNum: !!pq.autoNum }) : '<p class="hint" style="padding:10px">' + esc(t('pqEmpty')) + '</p>';
       bindPqCells(wrap);
     });
+    $('pqAutoNum').addEventListener('change', function () { pq.autoNum = this.checked; renderPortQuery(); });
+    $('pqFMode').addEventListener('change', function () {
+      pq.filter = { mode: this.value, value: '', range: '' };
+      renderPortQuery();
+    });
+    $('pqFApply').addEventListener('click', function () {
+      pq.filter = { mode: $('pqFMode').value, value: $('pqFValue').value, range: $('pqFRange').value.trim() };
+      if (!pq.filter.value && !pq.filter.range) pq.filter = null;
+      renderPortQuery();
+    });
+    $('pqFCancel').addEventListener('click', function () { pq.filter = null; renderPortQuery(); });
     search.focus();
     search.setSelectionRange(search.value.length, search.value.length);
     bindPqCells($('pqTableWrap'));
@@ -2196,38 +3064,65 @@ function openPqPop(anchor, devId, field) {
 }
 /* ---- PQ print preview (gray/white scheme, own language, rows-per-page) ---- */
 var PQ_PAPERS = [
-  { id: 'A4P', css: 'A4 portrait', w: '210mm', label: 'A4 · Portrait' },
-  { id: 'A4L', css: 'A4 landscape', w: '297mm', label: 'A4 · Landscape' },
-  { id: 'LetterP', css: 'Letter portrait', w: '216mm', label: 'Letter · Portrait' }
+  { id: 'A4P', css: 'A4 portrait', w: '210mm', dim: [210, 297], label: 'A4 · Portrait' },
+  { id: 'A4L', css: 'A4 landscape', w: '297mm', dim: [297, 210], label: 'A4 · Landscape' },
+  { id: 'LetterP', css: 'Letter portrait', w: '216mm', dim: [216, 279], label: 'Letter · Portrait' }
 ];
 function openPqPreview(rows) {
-  var pv = { rows: rows, rpp: 40, paper: PQ_PAPERS[0] };
+  if (!rows.length) { toast(t('pqEmpty'), true); return; }
+  var pv = { rows: rows, rpp: 40, paper: PQ_PAPERS[0], autoNum: !!(S.pq && S.pq.autoNum) };
   var overlay = document.createElement('div');
   overlay.className = 'floatwin';
   overlay.style.zIndex = 96;
   document.body.appendChild(overlay);
+  var PXMM = 96 / 25.4;
+  function layout() {
+    var dim = pv.paper.dim;
+    var contentW = Math.floor((dim[0] - 20) * PXMM);
+    var contentH = Math.floor((dim[1] - 20) * PXMM);
+    var meas = document.createElement('div');
+    meas.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;width:' + contentW + 'px';
+    document.body.appendChild(meas);
+    function measure(fs) {
+      var pad = fs >= 11 ? 5 : Math.max(1, Math.round(5 * fs / 13));
+      var hpad = fs >= 11 ? 8 : Math.max(2, Math.round(8 * fs / 13));
+      meas.innerHTML = pqTableHtml(pv.rows, {}, false, pqT, { autoNum: pv.autoNum, print: true });
+      var table = meas.querySelector('table');
+      if (table) { table.style.width = 'auto'; table.style.fontSize = fs + 'px'; }
+      meas.querySelectorAll('td,th').forEach(function (c) { c.style.padding = pad + 'px ' + hpad + 'px'; });
+      var headH = table && table.tHead ? table.tHead.offsetHeight : 0;
+      var tableW = table ? table.offsetWidth : 0;
+      var hs = [], body = table && table.tBodies[0];
+      if (body) for (var i = 0; i < body.rows.length; i++) hs.push(body.rows[i].offsetHeight);
+      return { pad: pad, hpad: hpad, headH: headH, hs: hs, tableW: tableW };
+    }
+    var L = C.pqSolveFit(measure, pv.rows.length, pv.rpp, contentW, contentH, 28);
+    document.body.removeChild(meas);
+    L.contentW = contentW; L.contentH = contentH;
+    return L;
+  }
   function render() {
-    var pages = [];
-    for (var i = 0; i < pv.rows.length; i += pv.rpp) pages.push(pv.rows.slice(i, i + pv.rpp));
-    if (!pages.length) pages = [[]];
-    var fs = pv.rpp <= 20 ? 12 : pv.rpp <= 40 ? 9.5 : 7;
-    var pad = pv.rpp <= 20 ? 4 : pv.rpp <= 40 ? 2.5 : 1.2;
+    var L = layout();
     var roomName = S.pq.roomId ? (C.roomById(data(), S.pq.roomId) || {}).name || '' : '';
-    var pagesHtml = pages.map(function (pg, pi) {
+    var pagesHtml = L.pages.map(function (pg, pi) {
+      var sub = pg.map(function (ri) { return pv.rows[ri]; });
+      var numBase = pg.length ? pg[0] : 0;
+      var pad = C.pqPagePad(L.pages, L.usedList, pi, L.contentH, L.m.pad);
       return '<div class="pv-page" style="width:' + pv.paper.w + '"><div class="pv-title">' + esc(pqT('pqTitle')) + (roomName ? ' · ' + esc(roomName) : '') + '</div>'
-        + '<style>.pv-page .pq-table{font-size:' + fs + 'px}.pv-page .pq-table td,.pv-page .pq-table th{padding:' + pad + 'px 5px}</style>'
-        + pqTableHtml(pg, {}, false, pqT)
-        + '<div class="pv-foot">' + (pi + 1) + ' / ' + pages.length + '</div></div>';
+        + '<style>.pv-page .pq-table{font-size:' + L.fs + 'px}.pv-page .pq-table td,.pv-page .pq-table th{padding:' + pad + 'px ' + L.m.hpad + 'px}</style>'
+        + pqTableHtml(sub, {}, false, pqT, { autoNum: pv.autoNum, numBase: numBase, print: true })
+        + '<div class="pv-foot">' + (pi + 1) + ' / ' + L.pages.length + '</div></div>';
     }).join('');
-    overlay.innerHTML = '<div class="fw-head"><span class="fw-title">' + esc(pqT('pqTitle')) + '</span>'
+    overlay.innerHTML = '<div class="fw-head"><button type="button" class="btn ghost sm" id="pvBack">' + esc(pqT('printBack')) + '</button>'
+      + '<span class="fw-title">' + esc(pqT('pqTitle')) + '</span>'
       + '<label class="small">' + esc(t('webPrintLang')) + ' <select class="inp" id="pvLang">'
       + LANGS.map(function (lg) { return '<option value="' + lg + '"' + (pqLang === lg ? ' selected' : '') + '>' + esc({ zh: '中文', en: 'English', ar: 'العربية', ko: '한국어', ja: '日本語', es: 'Español' }[lg]) + '</option>'; }).join('') + '</select></label>'
       + '<label class="small">' + esc(pqT('pqRowsPerPageLabel')) + ' <select class="inp" id="pvRpp">'
-      + [20, 40, 80].map(function (n) { return '<option value="' + n + '"' + (pv.rpp === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>'
+      + [20, 40, 50, 60, 70].map(function (n) { return '<option value="' + n + '"' + (pv.rpp === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>'
       + '<label class="small">' + esc(t('webPaper')) + ' <select class="inp" id="pvPaper">'
-      + PQ_PAPERS.map(function (p) { return '<option value="' + p.id + '"' + (pv.paper.id === p.id ? ' selected' : '') + '>' + p.label + '</option>'; }).join('') + '</select></label>'
-      + '<button type="button" class="btn sm" id="pvPrint">' + esc(pqT('printBtn')) + '</button>'
-      + '<div class="spacer"></div><button type="button" class="btn ghost sm" id="pvBack">' + esc(pqT('printBack')) + '</button></div>'
+      + PQ_PAPERS.map(function (pp) { return '<option value="' + pp.id + '"' + (pv.paper.id === pp.id ? ' selected' : '') + '>' + pp.label + '</option>'; }).join('') + '</select></label>'
+      + '<label class="small"><input type="checkbox" id="pvAutoNum"' + (pv.autoNum ? ' checked' : '') + '> ' + esc(t('webAutoNum')) + '</label>'
+      + '<button type="button" class="btn sm" id="pvPrint">' + esc(pqT('printBtn')) + '</button></div>'
       + '<div class="fw-body" style="display:block;background:#e9ebee">' + pagesHtml + '</div>';
     overlay.querySelector('#pvBack').addEventListener('click', function () { overlay.remove(); });
     overlay.querySelector('#pvLang').addEventListener('change', function () {
@@ -2237,9 +3132,10 @@ function openPqPreview(rows) {
     });
     overlay.querySelector('#pvRpp').addEventListener('change', function () { pv.rpp = parseInt(this.value, 10); render(); });
     overlay.querySelector('#pvPaper').addEventListener('change', function () {
-      pv.paper = PQ_PAPERS.filter(function (p) { return p.id === this.value; })[0] || PQ_PAPERS[0];
+      pv.paper = PQ_PAPERS.filter(function (pp) { return pp.id === this.value; })[0] || PQ_PAPERS[0];
       render();
     });
+    overlay.querySelector('#pvAutoNum').addEventListener('change', function () { pv.autoNum = this.checked; render(); });
     overlay.querySelector('#pvPrint').addEventListener('click', function () {
       setPageStyle(pv.paper);
       $('printArea').innerHTML = pagesHtml;
@@ -2317,7 +3213,7 @@ function renderSummary() {
     }).join('') + '</select>';
   }
   var html = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('webSummary')) + '</b></div>'
-    + '<div class="toolbar">'
+    + '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="sumBack">' + esc(t('back')) + '</button>'
     + '<label class="small">' + esc(t('elevFldRoom')) + '</label>' + sel('sumRoom', f.roomId, [{ v: '', l: t('settleFilterAll') }].concat(d.rooms.map(function (r) { return { v: r.id, l: r.name }; })))
     + '<label class="small">' + esc(t('elevFldModel')) + '</label>' + sel('sumModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.sort().map(function (m) { return { v: m, l: m }; })))
     + '<label class="small">' + esc(t('webSetSizeFilter')) + '</label>' + sel('sumSet', f.setSize, [{ v: 0, l: t('webAllSizes') }].concat(sizes.map(function (s) { return { v: s, l: s + 'RS' }; })))
@@ -2336,6 +3232,7 @@ function renderSummary() {
     }).join('') + '</tbody></table></div>';
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
+  var sumBk = $('sumBack'); if (sumBk) sumBk.addEventListener('click', renderProject);
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(this); renderSummary(); }); }
   bind('sumRoom', function (el) { f.roomId = el.value; });
   bind('sumModel', function (el) { f.model = el.value; });
@@ -2354,7 +3251,7 @@ function renderSettle() {
   var d = data();
   if (!d) { renderBoard(); return; }
   S.screen = { name: 'settle' };
-  var f = S.settleF || (S.settleF = { kind: '', u: '', model: '', room: '' });
+  var f = S.settleF || (S.settleF = { kind: '', u: '', model: '', room: '', month: '' });
   var all = C.settleRows(d);
   var us = [], models = [], rooms = [];
   all.forEach(function (r) {
@@ -2365,8 +3262,15 @@ function renderSettle() {
   us.sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
   models.sort(); rooms.sort();
   var rows = all.filter(function (r) {
-    return (!f.kind || r.kind === f.kind) && (!f.u || String(r.u) === f.u) && (!f.model || r.model === f.model) && (!f.room || r.room === f.room);
+    return (!f.kind || r.kind === f.kind) && (!f.u || String(r.u) === f.u) && (!f.model || r.model === f.model) && (!f.room || r.room === f.room) && (!f.month || String(r.installDate || '').slice(0, 7) === f.month);
   });
+  var team = S.settleMode === 'team';
+  var teamWin = null;
+  if (team) {
+    if (!S.teamStart) S.teamStart = C.periodStart(S.teamCycle || 'week', C.today());
+    teamWin = C.periodWindow(S.teamCycle || 'week', S.teamStart);
+    rows = C.filterDoneInPeriod(rows, teamWin.start, teamWin.end);
+  }
   S._settleRows = rows;
   var groups = {};
   rows.forEach(function (r) { var k = settleGroupLabel(r); groups[k] = (groups[k] || 0) + 1; });
@@ -2378,44 +3282,139 @@ function renderSettle() {
     }).join('') + '</select>';
   }
   var head = ['settleColRoom', 'settleColRack', 'settleColRu', 'settleColModel', 'settleColDoneAt', 'settleColSet', 'settleColKind', 'settleColU'];
-  var html = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('settleTitle')) + '</b></div>'
+  if (team) head.push('webColInstaller');
+  var teamGroups = team ? C.teamGroups(d, rows) : [];
+  var teamGroupHtml = team ? ('<p>' + teamGroups.map(function (g) {
+    return '<b>' + esc(g.installer || t('webNoInstaller')) + '</b>：' + g.count + esc(t('webUnitTai'))
+      + ' <span style="color:var(--muted)">' + g.modelList.map(function (mm) { return esc(mm.model) + ' ' + mm.u + 'U ×' + mm.count; }).join('；') + '</span>';
+  }).join('<br>') + '</p>') : '';
+  var periodHtml = '';
+  if (team) {
+    var periods = C.recentPeriods(S.teamCycle || 'week', C.today(), 8);
+    periodHtml = '<div class="toolbar"><label class="small">' + esc(t('webPeriod')) + '</label>'
+      + '<button type="button" class="btn sm' + (S.teamCycle !== 'biweek' ? ' primary' : ' ghost') + '" id="tpWeek">' + esc(t('webWeekly')) + '</button>'
+      + '<button type="button" class="btn sm' + (S.teamCycle === 'biweek' ? ' primary' : ' ghost') + '" id="tpBi">' + esc(t('webBiweekly')) + '</button>'
+      + sel('tpStart', S.teamStart, periods.map(function (pp) { return { v: pp.start, l: pp.label }; })) + '</div>';
+  }
+  var html = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(team ? t('webTeamSettle') : t('settleTitle')) + '</b></div>'
     + '<p class="hint">' + esc(t('settleHint')) + '</p>'
-    + '<div class="toolbar">'
+    + (team ? '' : settleStampLine(d, f))
+    + periodHtml
+    + '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="stBack">' + esc(t('back')) + '</button>'
     + '<label class="small">' + esc(t('settleKindLabel')) + '</label>' + sel('stKind', f.kind, [{ v: '', l: t('settleFilterAll') }, { v: 'server', l: t('settleServer') }, { v: 'switch', l: t('settleSwitch') }, { v: 'bmc', l: t('settleBmc') }])
     + '<label class="small">' + esc(t('settleUSizeLabel')) + '</label>' + sel('stU', f.u, [{ v: '', l: t('settleFilterAll') }].concat(us.map(function (u) { return { v: u, l: u + 'U' }; })))
     + '<label class="small">' + esc(t('settleModelLabel')) + '</label>' + sel('stModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.map(function (m) { return { v: m, l: m }; })))
     + '<label class="small">' + esc(t('settleRoomLabel')) + '</label>' + sel('stRoom', f.room, [{ v: '', l: t('settleFilterAll') }].concat(rooms.map(function (r) { return { v: r, l: r }; })))
-    + '<div class="spacer"></div><button type="button" class="btn" id="stExport">' + esc(t('settleExport')) + '</button></div>'
+    + '<div class="spacer"></div>' + (isRO() ? '' : '<button type="button" class="btn" id="stExport">' + esc(t('settleExport')) + '</button>') + '</div>'
     + '<p><b>' + esc(t('settleDoneCount', { n: rows.length })) + '</b>'
     + (groupParts.length ? '<br>' + esc(groupParts.join('；')) : '')
     + (setParts.length ? '<br>' + esc(t('settleSetSummary')) + '：' + esc(setParts.join('；')) : '') + '</p>'
+    + teamGroupHtml
     + '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + head.map(function (k) { return '<th>' + esc(t(k)) + '</th>'; }).join('') + '</tr></thead><tbody>'
     + (rows.length ? rows.map(function (r) {
-      return '<tr><td>' + esc(r.room) + '</td><td>' + esc(r.rack) + '</td><td>' + esc(r.ru) + '</td><td>' + esc(r.model) + '</td><td>' + esc(r.doneAt) + '</td><td>' + esc(r.set) + '</td><td>' + esc(r.kind === 'switch' ? t('settleSwitch') : r.kind === 'bmc' ? t('settleBmc') : t('settleServer')) + '</td><td>' + esc(r.u) + 'U</td></tr>';
-    }).join('') : '<tr><td colspan="8" class="center" style="color:var(--muted)">' + esc(t('settleEmpty')) + '</td></tr>')
+      return '<tr><td>' + esc(r.room) + '</td><td>' + esc(r.rack) + '</td><td>' + esc(r.ru) + '</td><td>' + esc(r.model) + '</td><td>' + esc(r.doneAt) + '</td><td>' + esc(r.set) + '</td><td>' + esc(r.kind === 'switch' ? t('settleSwitch') : r.kind === 'bmc' ? t('settleBmc') : t('settleServer')) + '</td><td>' + esc(r.u) + 'U</td>' + (team ? '<td>' + esc(C.rowInstaller(d, r) || t('webNoInstaller')) + '</td>' : '') + '</tr>';
+    }).join('') : '<tr><td colspan="' + head.length + '" class="center" style="color:var(--muted)">' + esc(t('settleEmpty')) + '</td></tr>')
     + '</tbody></table></div>';
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
+  var stBk = $('stBack'); if (stBk) stBk.addEventListener('click', renderProject);
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(this); renderSettle(); }); }
   bind('stKind', function (el) { f.kind = el.value; });
   bind('stU', function (el) { f.u = el.value; });
   bind('stModel', function (el) { f.model = el.value; });
   bind('stRoom', function (el) { f.room = el.value; });
-  $('stExport').addEventListener('click', exportSettleExcel);
+  var stEx = $('stExport'); if (stEx) stEx.addEventListener('click', exportSettleExcel);
+  if (team) {
+    var tw = $('tpWeek'), tb = $('tpBi'), ts = $('tpStart');
+    if (tw) tw.addEventListener('click', function () { S.teamCycle = 'week'; S.teamStart = C.periodStart('week', C.today()); renderSettle(); });
+    if (tb) tb.addEventListener('click', function () { S.teamCycle = 'biweek'; S.teamStart = C.periodStart('biweek', C.today()); renderSettle(); });
+    if (ts) ts.addEventListener('change', function () { S.teamStart = this.value; renderSettle(); });
+  }
+}
+function settleStampLine(d, f) {
+  if (!f || !f.room || !f.month) return '';
+  var room = null;
+  (d.rooms || []).forEach(function (r) { if (r.name === f.room) room = r; });
+  var stamp = room && room.settledAt ? room.settledAt[f.month] : '';
+  if (!stamp) return '';
+  return '<p class="hint settled-line">' + esc(t('webSettled')) + ' ' + esc(fmtSettled(stamp)) + '</p>';
+}
+/* 团队结算报表 export (approved sample layout): download + a copy saved into
+   the dataset's LabelTool root folder on Drive (best-effort, non-blocking). */
+function exportTeamReport(rows, teamName) {
+  var d = data();
+  var p = proj();
+  var win = C.periodWindow(S.teamCycle || 'week', S.teamStart || C.periodStart('week', C.today()));
+  var rep = C.teamReport(p, rows, { teamName: teamName, cycle: S.teamCycle || 'week', start: win.start, runDate: C.today() });
+  var fileName = C.teamReportFileName(teamName);
+  ensureXLSX().then(function () {
+    var wb = XLSX.utils.book_new();
+    var ws = XLSX.utils.aoa_to_sheet(rep.aoa);
+    ws['!merges'] = rep.merges.map(function (r) { return { s: { r: r - 1, c: 0 }, e: { r: r - 1, c: 4 } }; });
+    XLSX.utils.book_append_sheet(wb, ws, rep.sheetName);
+    XLSX.writeFile(wb, fileName);
+    var note = C.teamNoteFor(teamName, C.today());
+    var annotated = C.annotateTeamBatches(d, rows, note);
+    if (annotated.length || (p && p.teamName === teamName)) save();
+    toast(t('elevExcelSaved'));
+    /* Drive copy: same file, into the dataset root folder (S.meta.folderId). */
+    var folderId = S.meta && S.meta.folderId;
+    if (!folderId || !S.token) { toast(t('webDriveSaveFail'), true); return; }
+    var arr = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    var blob = new Blob([arr], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    driveUploadBlob({ name: fileName, parents: [folderId] }, blob)
+      .then(function () { toast(t('webDriveSaved')); })
+      .catch(function () { toast(t('webDriveSaveFail'), true); });
+  }).catch(libFail);
 }
 function exportSettleExcel() {
+  if (isRO()) return;
   var d = data();
   var rows = S._settleRows || [];
   if (!rows.length) { toast(t('settleEmpty'), true); return; }
-  var labels = ['settleColRoom', 'settleColRack', 'settleColRu', 'settleColModel', 'settleColDoneAt', 'settleColSet', 'settleColKind', 'settleColU'].map(function (k) { return t(k); });
+  if (S.settleMode === 'team') { openTeamNameDialog(rows); return; }
+  doExportSettleExcel(rows, '');
+}
+/* Team settlement: prompt for the team name (prefilled with the remembered
+   project.teamName, editable every run) before producing the report. */
+function openTeamNameDialog(rows) {
+  var cur = (proj() && proj().teamName) || '';
+  openModal(t('webTeamSettle'),
+    '<div class="frow"><label>' + esc(t('webTeamName')) + '</label><input type="text" id="teamNameInp" value="' + esc(cur) + '" placeholder="' + esc(t('webTeamNamePh')) + '"></div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" id="tnCancel">' + esc(t('cancel')) + '</button>'
+    + '<button type="button" class="btn" id="tnOk">' + esc(t('ok')) + '</button></div>');
+  $('tnCancel').addEventListener('click', closeModal);
+  $('tnOk').addEventListener('click', function () {
+    var name = $('teamNameInp').value.trim();
+    if (!name) { toast(t('webTeamNamePh'), true); return; }
+    if (proj()) proj().teamName = name;
+    closeModal();
+    doExportSettleExcel(rows, name);
+  });
+}
+function doExportSettleExcel(rows, teamName) {
+  if (S.settleMode === 'team') { exportTeamReport(rows, teamName); return; }
+  var d = data();
+  var teamExp = S.settleMode === 'team';
+  var labelKeys = ['settleColRoom', 'settleColRack', 'settleColRu', 'settleColModel', 'settleColDoneAt', 'settleColSet', 'settleColKind', 'settleColU'];
+  if (teamExp) labelKeys.push('webColInstaller');
+  var labels = labelKeys.map(function (k) { return t(k); });
   var aoa = [labels];
   rows.forEach(function (r) {
-    aoa.push([r.room, r.rack, r.ru, r.model, r.doneAt, r.set, r.kind === 'switch' ? t('settleSwitch') : r.kind === 'bmc' ? t('settleBmc') : t('settleServer'), r.u]);
+    var row = [r.room, r.rack, r.ru, r.model, r.doneAt, r.set, r.kind === 'switch' ? t('settleSwitch') : r.kind === 'bmc' ? t('settleBmc') : t('settleServer'), r.u];
+    if (teamExp) row.push(C.rowInstaller(d, r) || t('webNoInstaller'));
+    aoa.push(row);
   });
+
   var groups = {};
   rows.forEach(function (r) { var k = settleGroupLabel(r); groups[k] = (groups[k] || 0) + 1; });
   var sumAoa = [[t('settleColKind'), t('elevColCount')], [t('settleDoneCount', { n: rows.length }), rows.length]];
+  if (teamExp) {
+    var win = C.periodWindow(S.teamCycle || 'week', S.teamStart || C.periodStart('week', C.today()));
+    sumAoa.unshift([t('webTeamName'), teamName], [t('webPeriod'), win.start + ' ~ ' + C.addDays(win.end, -1)]);
+  }
   Object.keys(groups).sort().forEach(function (k) { sumAoa.push([k, groups[k]]); });
+  if (teamExp) C.teamGroups(d, rows).forEach(function (g) { sumAoa.push([g.installer || t('webNoInstaller'), g.count]); });
   var setAoa = [[t('settleSetSummary')]];
   C.settleSetSummary(d).forEach(function (x) { setAoa.push([x.text]); });
   ensureXLSX().then(function () {
@@ -2424,6 +3423,15 @@ function exportSettleExcel() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sumAoa), t('settleSummaryTitle'));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(setAoa), t('settleSetSummary').slice(0, 31));
     XLSX.writeFile(wb, C.datedName('settlement.xlsx'));
+    if (S.settleMode !== 'team') {
+      var stamped = C.stampSettledRooms(d, rows, localDateTimeStr());
+      if (stamped.length) save();
+    } else if (teamName) {
+      /* annotate every batch covered by this team settlement; a later run overwrites */
+      var note = C.teamNoteFor(teamName, C.today());
+      var annotated = C.annotateTeamBatches(d, rows, note);
+      if (annotated.length || (proj() && proj().teamName === teamName)) save();
+    }
     toast(t('elevExcelSaved'));
   }).catch(libFail);
 }

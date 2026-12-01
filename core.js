@@ -125,8 +125,35 @@
       var room = {
         id: r.id || uid(), name: String(r.name || ''), loc: String(r.loc || ''),
         rackSet: String(r.rackSet || ''), totalU: Math.max(1, parseInt(r.totalU, 10) || 48), racks: [],
-        sets: [], setHints: {}
+        sets: [], setHints: {}, batchStatus: {}
       };
+      room.batchTeamNote = {};
+      if (r.batchTeamNote && typeof r.batchTeamNote === 'object') {
+        Object.keys(r.batchTeamNote).forEach(function (k) {
+          var v = String(r.batchTeamNote[k] || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v) room.batchTeamNote[k] = v;
+        });
+      }
+      room.settledAt = {};
+      if (r.settledAt && typeof r.settledAt === 'object') {
+        Object.keys(r.settledAt).forEach(function (k) {
+          var v = String(r.settledAt[k] || '').trim();
+          if (/^\d{4}-\d{2}$/.test(k) && v) room.settledAt[k] = v;
+        });
+      }
+      room.batchInstaller = {};
+      if (r.batchInstaller && typeof r.batchInstaller === 'object') {
+        Object.keys(r.batchInstaller).forEach(function (k) {
+          var v = String(r.batchInstaller[k] || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v) room.batchInstaller[k] = v;
+        });
+      }
+      if (r.batchStatus && typeof r.batchStatus === 'object') {
+        Object.keys(r.batchStatus).forEach(function (k) {
+          var v = String(r.batchStatus[k] || '');
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['backlog','ready','progress','review','done'].indexOf(v) >= 0) room.batchStatus[k] = v;
+        });
+      }
       (r.racks || []).forEach(function (rk) {
         room.racks.push({ name: String(rk.name || ''), devices: (rk.devices || []).map(normalizeDevice) });
       });
@@ -184,6 +211,7 @@
       p.name = String(p.name == null ? '' : p.name);
       p.data = normalizeData(p.data, defaultSiteName);
       if (['backlog', 'ready', 'progress', 'review', 'done'].indexOf(p.boardStatus) < 0) p.boardStatus = 'backlog';
+      p.teamName = String(p.teamName == null ? '' : p.teamName);
     });
     var activeId = s.activeId;
     if (!list.some(function (p) { return p.id === activeId; })) activeId = list[0].id;
@@ -269,7 +297,7 @@
     var first = ensureSites(data);
     var sid = siteId || (first && first.id);
     if (!siteById(data, sid)) sid = first ? first.id : null;
-    var room = { id: uid(), name: String(name || '').trim(), loc: String(loc || ''), rackSet: String(rackSet || ''), totalU: Math.max(1, parseInt(totalU, 10) || 48), racks: [], sets: [], setHints: {}, siteId: sid };
+    var room = { id: uid(), name: String(name || '').trim(), loc: String(loc || ''), rackSet: String(rackSet || ''), totalU: Math.max(1, parseInt(totalU, 10) || 48), racks: [], sets: [], setHints: {}, batchStatus: {}, batchInstaller: {}, settledAt: {}, batchTeamNote: {}, siteId: sid };
     data.rooms.push(room);
     return room;
   }
@@ -541,7 +569,7 @@
         var st = setOfRack(room, rk.name);
         rk.devices.forEach(function (dev) {
           if (!dev.doneAt) return;
-          rows.push({ room: room.name, rack: rk.name, ru: dev.ru, model: dev.model, doneAt: dev.doneAt, set: st ? st.label : '', u: dev.u || '', kind: settleKind(dev) });
+          rows.push({ room: room.name, rack: rk.name, ru: dev.ru, model: dev.model, doneAt: dev.doneAt, set: st ? st.label : '', u: dev.u || '', kind: settleKind(dev), installDate: dev.installDate || '' });
         });
       });
     });
@@ -677,6 +705,623 @@
     return map;
   }
 
+  /* ---------------- rack names: normalization + insensitive matching ---------------- */
+  function normalizeRackName(name) {
+    var s = String(name == null ? '' : name).trim();
+    var m = /^([A-Za-z]+)(\d+)$/.exec(s);
+    if (!m) return s;
+    var num = m[2].replace(/^0+/, '') || '0';
+    if (num.length < 2) num = ('0' + num).slice(-2);
+    return m[1].toUpperCase() + num;
+  }
+  function rackKey(name) {
+    var s = String(name == null ? '' : name).trim();
+    var m = /^([A-Za-z]+)0*(\d+)$/.exec(s);
+    if (m) return m[1].toUpperCase() + '#' + parseInt(m[2], 10);
+    return s.toUpperCase();
+  }
+  function rackNameEq(a, b) { return rackKey(a) === rackKey(b); }
+  function rackSortParts(name) {
+    var s = String(name == null ? '' : name).trim();
+    var m = /^([A-Za-z]+)0*(\d+)$/.exec(s);
+    if (m) return [m[1].toUpperCase(), parseInt(m[2], 10), s];
+    return [s.toUpperCase(), 0, s];
+  }
+  function compareRackNames(a, b) {
+    var pa = rackSortParts(a), pb = rackSortParts(b);
+    if (pa[0] !== pb[0]) return pa[0] < pb[0] ? -1 : 1;
+    if (pa[1] !== pb[1]) return pa[1] - pb[1];
+    return pa[2] < pb[2] ? -1 : (pa[2] > pb[2] ? 1 : 0);
+  }
+  function rackInRange(name, lo, hi) {
+    return compareRackNames(name, lo) >= 0 && compareRackNames(name, hi) <= 0;
+  }
+  function parseRackRange(text) {
+    var m = /^\s*([A-Za-z]+\d+)\s*[-–—~]\s*([A-Za-z]+\d+)\s*$/.exec(String(text || ''));
+    if (!m) return null;
+    return { lo: normalizeRackName(m[1]), hi: normalizeRackName(m[2]) };
+  }
+
+  /* ---------------- V3.18 helpers: rack status / device select / xyz / pq filter ---------------- */
+  function rackStatus(data, rack) {
+    if (!rack || !rack.devices.length) return '';
+    var hasUndone = false;
+    for (var i = 0; i < rack.devices.length; i++) {
+      if (isNew(data, rack.devices[i])) return 'new';
+      if (!rack.devices[i].doneAt) hasUndone = true;
+    }
+    return hasUndone ? 'undone' : 'done';
+  }
+  function roomUndoneCount(room) {
+    var n = 0;
+    (room.racks || []).forEach(function (rk) { rk.devices.forEach(function (d) { if (!d.doneAt) n++; }); });
+    return n;
+  }
+  function deviceOptions(room) {
+    var seen = {}, out = [];
+    (room.racks || []).forEach(function (rk) { rk.devices.forEach(function (d) {
+      var key = d.u + '|' + d.model;
+      if (!seen[key]) { seen[key] = 1; out.push({ u: d.u, model: d.model, label: d.u + 'U - ' + d.model }); }
+    }); });
+    out.sort(function (a, b) { if (a.u !== b.u) return a.u - b.u; return a.model < b.model ? -1 : (a.model > b.model ? 1 : 0); });
+    return out;
+  }
+  function racksWithDevice(room, u, model) {
+    var out = [];
+    (room.racks || []).forEach(function (rk) {
+      if (rk.devices.some(function (d) { return d.u === u && d.model === model; })) out.push(rk.name);
+    });
+    return out;
+  }
+  function aocLinkCount(dev) {
+    var n = 0;
+    ['eth0', 'eth1'].forEach(function (f) { if (String(dev[f] || '').trim()) n++; });
+    return n;
+  }
+  function xyzLabels(records) {
+    return records.map(function (rec, i) {
+      var num = i + 1, n = aocLinkCount(rec.dev || rec);
+      if (n <= 1) return String(num);
+      var out = [];
+      for (var li = 0; li < n; li++) out.push(String.fromCharCode(97 + li) + num);
+      return out.join('\n');
+    });
+  }
+  /* Port-query filter: filter = {mode:'all'|'rack'|'device', value, range} applied to records {room,rack,dev} */
+  function pqFilterRecords(records, filter) {
+    if (!filter || !filter.mode || filter.mode === 'all') return records.slice();
+    if (filter.mode === 'rack') {
+      var range = filter.range ? parseRackRange(filter.range) : null;
+      return records.filter(function (rec) {
+        if (range) return rackInRange(rec.rack.name, range.lo, range.hi);
+        if (filter.value) return rackNameEq(rec.rack.name, filter.value);
+        return true;
+      });
+    }
+    if (filter.mode === 'device') {
+      return records.filter(function (rec) {
+        return (rec.dev.u + 'U - ' + rec.dev.model) === filter.value;
+      });
+    }
+    return records.slice();
+  }
+  /* Print fit solver (pure port of desktop elevPqPrintLayout math):
+     given measured row heights at candidate font sizes via measure(fs)->{hs,headH,tableW},
+     find largest fs (3.5..30, 0.5 steps via desktop grow/shrink) whose single-pass
+     pagination fills non-last pages to perPage rows and fits width. */
+  function pqPaginate(rowCount, hs, headH, perPage, contentH, pageHeadH) {
+    var pages = [], usedList = [], cur = [], used = (pageHeadH || 0) + headH;
+    for (var j = 0; j < rowCount; j++) {
+      var hh = hs[j] || 0;
+      if (cur.length && (cur.length >= perPage || used + hh > contentH)) { pages.push(cur); usedList.push(used); cur = []; used = (pageHeadH || 0) + headH; }
+      cur.push(j); used += hh;
+    }
+    if (cur.length || !pages.length) { pages.push(cur); usedList.push(used); }
+    return { pages: pages, usedList: usedList };
+  }
+  function pqPagePad(pages, usedList, idx, contentH, padBase) {
+    if (idx >= pages.length - 1) return padBase;
+    var cnt = pages[idx].length; if (!cnt) return padBase;
+    var slack = contentH - (usedList[idx] || 0);
+    if (slack <= 4) return padBase;
+    var extra = Math.min(10, Math.floor((slack - 4) / (cnt * 2 + 4) * 10) / 10);
+    return padBase + Math.max(0, extra);
+  }
+  function pqSolveFit(measure, rowCount, perPage, contentW, contentH, pageHeadH) {
+    var fs = 13, m = measure(fs), best = null;
+    for (var iter = 0; iter < 10; iter++) {
+      var pg = pqPaginate(rowCount, m.hs, m.headH, perPage, contentH, pageHeadH);
+      var maxUsed = pg.usedList.length ? Math.max.apply(null, pg.usedList) : 0;
+      var okH = pg.pages.every(function (p, i) { return i === pg.pages.length - 1 || p.length === perPage; });
+      var okW = m.tableW <= contentW;
+      if (okH && okW) {
+        if (!best || fs > best.fs) best = { fs: fs, m: m, pg: pg };
+        if (fs >= 30) break;
+        var grow = Math.min(contentH / Math.max(1, maxUsed), contentW / Math.max(1, m.tableW));
+        if (!(grow > 1.02)) break;
+        var nf = Math.min(30, Math.ceil(fs * Math.pow(grow, 0.9) * 2) / 2);
+        if (nf === fs) break;
+        fs = nf; m = measure(fs);
+      } else {
+        if (fs <= 3.5) break;
+        var shrink = 1;
+        if (!okH) shrink = Math.min(shrink, contentH / Math.max(1, maxUsed));
+        if (!okW) shrink = Math.min(shrink, contentW / Math.max(1, m.tableW));
+        var nf2 = Math.floor(fs * shrink * 2) / 2;
+        if (nf2 >= fs) nf2 = fs - 0.5;
+        fs = Math.max(3.5, nf2); m = measure(fs);
+      }
+    }
+    if (best) return { fs: best.fs, m: best.m, pages: best.pg.pages, usedList: best.pg.usedList };
+    var pgF = pqPaginate(rowCount, m.hs, m.headH, perPage, contentH, pageHeadH);
+    return { fs: fs, m: m, pages: pgF.pages, usedList: pgF.usedList };
+  }
+
+  /* ---------------- filename date parsing (import override) ---------------- */
+  function parseFilenameDate(name, nowDate) {
+    var base = String(name || '').split(/[\\/]/).pop();
+    var ref = nowDate ? new Date(nowDate) : new Date();
+    function valid(mo, dd, yy) {
+      if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return null;
+      var dt = new Date(yy, mo - 1, dd);
+      if (dt.getFullYear() !== yy || dt.getMonth() !== mo - 1 || dt.getDate() !== dd) return null;
+      return yy + '-' + pad2(mo) + '-' + pad2(dd);
+    }
+    var m;
+    if ((m = /^(\d{2})(\d{2})(\d{4})(?!\d)/.exec(base))) { var r = valid(+m[1], +m[2], +m[3]); if (r) return r; }
+    if ((m = /^(\d{2})_(\d{2})(?!\d)/.exec(base))) { var r2 = valid(+m[1], +m[2], ref.getFullYear()); if (r2) return r2; }
+    if ((m = /^(\d{2})(\d{2})(?!\d)/.exec(base))) { var r3 = valid(+m[1], +m[2], ref.getFullYear()); if (r3) return r3; }
+    return null;
+  }
+
+  /* ---------------- day-batches + month cards (board redesign) ---------------- */
+  function deviceMonth(dev, fallbackMonth) {
+    var d = String((dev && dev.installDate) || '');
+    if (/^\d{4}-\d{2}/.test(d)) return d.slice(0, 7);
+    return fallbackMonth || (today().slice(0, 7));
+  }
+  function roomFallbackMonth(room) {
+    var months = [];
+    (room.racks || []).forEach(function (rk) { rk.devices.forEach(function (d) {
+      if (/^\d{4}-\d{2}/.test(String(d.installDate || ''))) months.push(d.installDate.slice(0, 7));
+    }); });
+    months.sort();
+    return months.length ? months[0] : today().slice(0, 7);
+  }
+  function roomBatches(project, room) {
+    var fb = roomFallbackMonth(room);
+    var byDate = {};
+    (room.racks || []).forEach(function (rk) { rk.devices.forEach(function (d) {
+      var date = /^\d{4}-\d{2}-\d{2}$/.test(String(d.installDate || '')) ? d.installDate : (fb + '-01');
+      (byDate[date] = byDate[date] || []).push({ rack: rk, dev: d });
+    }); });
+    return Object.keys(byDate).sort().map(function (date) {
+      var recs = byDate[date];
+      var rackNames = [];
+      recs.forEach(function (r) { if (rackNames.indexOf(r.rack.name) < 0) rackNames.push(r.rack.name); });
+      rackNames.sort(compareRackNames);
+      var byModel = {};
+      recs.forEach(function (r) { var k = r.dev.u + '|' + r.dev.model; (byModel[k] = byModel[k] || { u: r.dev.u, model: r.dev.model, count: 0 }).count++; });
+      var models = Object.keys(byModel).map(function (k) { return byModel[k]; })
+        .sort(function (a, b) { return a.u - b.u || (a.model < b.model ? -1 : 1); });
+      var site = null;
+      (project.data.sites || []).forEach(function (s) { if (s.id === room.siteId) site = s; });
+      return {
+        projectId: project.id, projectName: project.name, siteId: room.siteId,
+        siteName: site ? site.name : '', roomId: room.id, roomName: room.name,
+        date: date, month: date.slice(0, 7), count: recs.length, records: recs,
+        rackRange: rackNames.length ? (normalizeRackName(rackNames[0]) + '—' + normalizeRackName(rackNames[rackNames.length - 1])) : '',
+        models: models,
+        roomSets: room.sets || [], status: (room.batchStatus && room.batchStatus[date]) || 'backlog', installer: (room.batchInstaller && room.batchInstaller[date]) || '', settledAt: (room.settledAt && room.settledAt[date.slice(0, 7)]) || '', teamNote: (room.batchTeamNote && room.batchTeamNote[date]) || ''
+      };
+    });
+  }
+  function monthCards(batches) {
+    var byKey = {}, out = [];
+    batches.filter(function (b) { return b.status === 'done'; }).forEach(function (b) {
+      var key = b.projectId + '|' + b.roomId + '|' + b.month;
+      if (!byKey[key]) {
+        byKey[key] = { projectId: b.projectId, projectName: b.projectName, siteName: b.siteName,
+          roomId: b.roomId, roomName: b.roomName, month: b.month, batches: [], count: 0, models: {}, rackNames: [], settledAt: b.settledAt || '' };
+        out.push(byKey[key]);
+      }
+      var c = byKey[key];
+      c.batches.push(b); c.count += b.count;
+      b.models.forEach(function (mm) { var k = mm.u + '|' + mm.model; (c.models[k] = c.models[k] || { u: mm.u, model: mm.model, count: 0 }).count += mm.count; });
+      b.records.forEach(function (r) { if (c.rackNames.indexOf(r.rack.name) < 0) c.rackNames.push(r.rack.name); });
+    });
+    out.forEach(function (c) {
+      /* Rack Set lines: a set counts once if any of its member racks has a
+         device in this room+month; grouped by set size. */
+      var recRacks = {};
+      c.batches.forEach(function (b) { b.records.forEach(function (r) { recRacks[r.rack.name] = 1; }); });
+      var sets = (c.batches[0] && c.batches[0].roomSets) || [];
+      var bySize = {};
+      sets.forEach(function (st) {
+        var hit = (st.members || []).some(function (mn) { return recRacks[mn]; });
+        if (!hit) return;
+        var size = st.size || (st.members || []).length;
+        bySize[size] = (bySize[size] || 0) + 1;
+      });
+      c.setLines = Object.keys(bySize).map(function (k) { return { size: +k, count: bySize[k] }; })
+        .sort(function (a, b) { return a.size - b.size; });
+      c.modelList = Object.keys(c.models).map(function (k) { return c.models[k]; })
+        .sort(function (a, b) { return a.u - b.u || (a.model < b.model ? -1 : 1); });
+      c.rackNames.sort(compareRackNames);
+      c.rackRange = c.rackNames.length ? (normalizeRackName(c.rackNames[0]) + '—' + normalizeRackName(c.rackNames[c.rackNames.length - 1])) : '';
+      delete c.models;
+    });
+    return out;
+  }
+  function stampBatchDone(room, date, stampDate) {
+    var fb = roomFallbackMonth(room), stamped = 0;
+    (room.racks || []).forEach(function (rk) { rk.devices.forEach(function (d) {
+      var dd = /^\d{4}-\d{2}-\d{2}$/.test(String(d.installDate || '')) ? d.installDate : (fb + '-01');
+      if (dd === date && !d.doneAt) { d.doneAt = stampDate; stamped++; }
+    }); });
+    return stamped;
+  }
+
+  /* ---------------- split storage (shared spec v1) ---------------- */
+  var SPLIT_ROOT_NAME = 'LabelTool 索引.json';
+  var SPLIT_VERSION = 1;
+  function sanitizeSplitName(name) { return String(name == null ? '' : name).replace(/\//g, '／'); }
+  function roomSummary(room) {
+    var byModel = {}, done = 0, devices = 0;
+    ((room && room.racks) || []).forEach(function (rk) { (rk.devices || []).forEach(function (d) {
+      devices++;
+      if (d.doneAt) done++;
+      var k = d.model + '|' + d.u;
+      (byModel[k] = byModel[k] || { model: d.model, u: d.u, count: 0 }).count++;
+    }); });
+    var models = Object.keys(byModel).map(function (k) { return byModel[k]; })
+      .sort(function (a, b) { return a.u - b.u || (a.model < b.model ? -1 : (a.model > b.model ? 1 : 0)); });
+    return { racks: ((room && room.racks) || []).length, devices: devices, done: done, models: models };
+  }
+  function splitStore(store, savedAt) {
+    var norm = normalizeStore(clone(store));
+    if (!norm) return [];
+    var stamp = savedAt == null ? Date.now() : savedAt;
+    var files = [];
+    var rootProjects = [];
+    var usedFolders = {};
+    norm.projects.forEach(function (p, pi) {
+      var base = sanitizeSplitName(p.name) || ('Project ' + (pi + 1));
+      var folder = base, n = 2;
+      while (usedFolders[folder]) { folder = base + ' (' + (n++) + ')'; }
+      usedFolders[folder] = 1;
+      rootProjects.push({ id: p.id, name: p.name, folder: folder });
+    });
+    files.push({ path: SPLIT_ROOT_NAME, json: { kind: 'lt-split-root', splitVersion: SPLIT_VERSION, savedAt: stamp, activeId: norm.activeId, projects: rootProjects } });
+    norm.projects.forEach(function (p, pi) {
+      var folder = rootProjects[pi].folder;
+      var data = p.data;
+      var mainData = { sites: clone(data.sites), lib: clone(data.lib), batchSeq: data.batchSeq, srcFile: data.srcFile, srcSheets: clone(data.srcSheets), maps: clone(data.maps) };
+      var roomIndex = data.rooms.map(function (r) { return { id: r.id, name: r.name, siteId: r.siteId }; });
+      files.push({ path: folder + '/' + sanitizeSplitName(p.name) + '.json',
+        json: { kind: 'lt-split-main', splitVersion: SPLIT_VERSION, savedAt: stamp,
+          project: { id: p.id, name: p.name, boardStatus: p.boardStatus, teamName: p.teamName || '' }, data: mainData, rooms: roomIndex } });
+      data.sites.forEach(function (site) {
+        var siteFolder = folder + '/' + sanitizeSplitName(site.name);
+        var siteRooms = data.rooms.filter(function (r) { return r.siteId === site.id; });
+        var siteDocRooms = [];
+        siteRooms.forEach(function (room) {
+          /* ONE room file per room: the complete room object, all months. */
+          var sum = roomSummary(room);
+          files.push({ path: siteFolder + '/' + sanitizeSplitName(room.name) + '.json',
+            json: { kind: 'lt-split-room', splitVersion: SPLIT_VERSION, savedAt: stamp,
+              projectId: p.id, siteId: site.id, roomId: room.id, summary: sum,
+              room: { id: room.id, name: room.name, loc: room.loc, rackSet: room.rackSet, totalU: room.totalU,
+                siteId: room.siteId, sets: clone(room.sets), setHints: clone(room.setHints),
+                racks: clone(room.racks) },
+              batchStatus: clone(room.batchStatus || {}), batchInstaller: clone(room.batchInstaller || {}), settledAt: clone(room.settledAt || {}), batchTeamNote: clone(room.batchTeamNote || {}) } });
+          siteDocRooms.push({ id: room.id, name: room.name, file: sanitizeSplitName(room.name) + '.json', summary: sum, settledAt: clone(room.settledAt || {}) });
+        });
+        files.push({ path: siteFolder + '/' + sanitizeSplitName(site.name) + '.json',
+          json: { kind: 'lt-split-site', splitVersion: SPLIT_VERSION, savedAt: stamp,
+            site: { id: site.id, name: site.name }, rooms: siteDocRooms } });
+      });
+    });
+    return files;
+  }
+  function mergeSplitFiles(files) {
+    var root = null, mains = {}, roomFiles = [];
+    (files || []).forEach(function (f) {
+      if (!f || !f.json) return;
+      if (f.json.kind === 'lt-split-root') root = f.json;
+      else if (f.json.kind === 'lt-split-main') mains[f.json.project.id] = f.json;
+      else if (f.json.kind === 'lt-split-room') roomFiles.push(f.json);
+    });
+    if (!root || !root.projects) return null;
+    var projects = [];
+    root.projects.forEach(function (rp) {
+      var main = mains[rp.id]; if (!main) return;
+      var roomOrder = (main.rooms || []).map(function (r) { return r.id; });
+      var byRoom = {};
+      roomFiles.filter(function (rf) { return rf.projectId === rp.id; }).forEach(function (rf) {
+        var room = clone(rf.room || {});
+        room.batchStatus = clone(rf.batchStatus || {});
+        room.batchInstaller = clone(rf.batchInstaller || {});
+        room.settledAt = clone(rf.settledAt || {});
+        room.batchTeamNote = clone(rf.batchTeamNote || {});
+        byRoom[rf.roomId] = room;
+      });
+      var rooms = roomOrder.map(function (id) { return byRoom[id]; }).filter(Boolean);
+      Object.keys(byRoom).forEach(function (id) { if (roomOrder.indexOf(id) < 0) rooms.push(byRoom[id]); });
+      var data = clone(main.data || {});
+      data.rooms = rooms;
+      projects.push({ id: main.project.id, name: main.project.name, boardStatus: main.project.boardStatus, teamName: main.project.teamName || '', data: data });
+    });
+    if (!projects.length) return null;
+    return normalizeStore({ activeId: root.activeId, projects: projects });
+  }
+  /* ---- team settlement periods (weekly / biweekly, by doneAt) ---- */
+  function dstr(dt) { return dt.toISOString().slice(0, 10); }
+  function parseD(ds) { var p = String(ds || '').slice(0, 10).split('-'); return new Date(Date.UTC(+p[0], (+p[1] || 1) - 1, +p[2] || 1)); }
+  function addDays(ds, n) { var d = parseD(ds); d.setUTCDate(d.getUTCDate() + n); return dstr(d); }
+  function mondayOf(ds) { var d = parseD(ds); var dow = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - dow); return dstr(d); }
+  var BIWEEK_ANCHOR = '2026-01-05'; /* a Monday */
+  function periodStart(cycle, refDs) {
+    var mon = mondayOf(refDs || today());
+    if (cycle !== 'biweek') return mon;
+    var diff = Math.round((parseD(mon) - parseD(BIWEEK_ANCHOR)) / 86400000);
+    var k = Math.floor(diff / 14);
+    return addDays(BIWEEK_ANCHOR, k * 14);
+  }
+  function periodWindow(cycle, startDs) {
+    var days = cycle === 'biweek' ? 14 : 7;
+    return { start: startDs, end: addDays(startDs, days), days: days };
+  }
+  function recentPeriods(cycle, refDs, count) {
+    var cur = periodStart(cycle, refDs);
+    var days = cycle === 'biweek' ? 14 : 7;
+    var out = [];
+    for (var i = 0; i < (count || 8); i++) {
+      var st = addDays(cur, -i * days);
+      out.push({ start: st, end: addDays(st, days), label: st + ' ~ ' + addDays(st, days - 1) });
+    }
+    return out;
+  }
+  function filterDoneInPeriod(rows, start, end) {
+    return (rows || []).filter(function (r) {
+      var d = String(r.doneAt || '').slice(0, 10);
+      return d >= start && d < end;
+    });
+  }
+  function rowInstaller(data, row) {
+    var room = null;
+    (data.rooms || []).forEach(function (r) { if (r.name === row.room) room = r; });
+    if (!room || !room.batchInstaller) return '';
+    var key = /^\d{4}-\d{2}-\d{2}$/.test(String(row.installDate || '')) ? row.installDate : '';
+    return key ? (room.batchInstaller[key] || '') : '';
+  }
+  function teamGroups(data, rows) {
+    var byName = {}, order = [];
+    (rows || []).forEach(function (r) {
+      var name = rowInstaller(data, r);
+      if (!byName[name]) { byName[name] = { installer: name, count: 0, models: {} }; order.push(name); }
+      var g = byName[name]; g.count++;
+      var k = r.model + '|' + r.u;
+      (g.models[k] = g.models[k] || { model: r.model, u: r.u, count: 0 }).count++;
+    });
+    var out = order.map(function (n) {
+      var g = byName[n];
+      g.modelList = Object.keys(g.models).map(function (k) { return g.models[k]; })
+        .sort(function (a, b) { return a.u - b.u || (a.model < b.model ? -1 : 1); });
+      delete g.models;
+      return g;
+    });
+    out.sort(function (a, b) {
+      if (!a.installer) return 1; if (!b.installer) return -1;
+      return a.installer < b.installer ? -1 : 1;
+    });
+    return out;
+  }
+  function teamNoteFor(teamName, runDateStr) {
+    var p = String(runDateStr || '').slice(0, 10).split('-');
+    var md = (parseInt(p[1], 10) || 0) + '/' + (parseInt(p[2], 10) || 0);
+    return String(teamName || '') + '（' + md + '）结';
+  }
+  function annotateTeamBatches(data, rows, noteStr) {
+    var byName = {};
+    (data.rooms || []).forEach(function (r) { if (!byName[r.name]) byName[r.name] = r; });
+    var done = [], seen = {};
+    (rows || []).forEach(function (row) {
+      var room = byName[row.room]; if (!room) return;
+      var key = /^\d{4}-\d{2}-\d{2}$/.test(String(row.installDate || '')) ? row.installDate : '';
+      if (!key) return;
+      var sk = room.id + '|' + key;
+      if (seen[sk]) return; seen[sk] = 1;
+      if (!room.batchTeamNote) room.batchTeamNote = {};
+      room.batchTeamNote[key] = noteStr; /* a later team settlement overwrites */
+      done.push({ roomId: room.id, roomName: room.name, date: key });
+    });
+    return done;
+  }
+  /* Rack Set lines for a set of rack names: a set counts once if any member
+     rack is in the set; grouped by size. Returns [{size, count}] sorted. */
+  function roomSetLines(room, rackNameSet) {
+    var bySize = {};
+    ((room && room.sets) || []).forEach(function (st) {
+      var hit = (st.members || []).some(function (mn) { return rackNameSet[mn]; });
+      if (!hit) return;
+      var size = st.size || (st.members || []).length;
+      bySize[size] = (bySize[size] || 0) + 1;
+    });
+    return Object.keys(bySize).map(function (k) { return { size: +k, count: bySize[k] }; })
+      .sort(function (a, b) { return a.size - b.size; });
+  }
+  var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function mdLabel(ds) { var p = String(ds || '').split('-'); return (parseInt(p[1], 10) || 0) + '/' + (parseInt(p[2], 10) || 0); }
+  /* Team Settlement Report builder (approved sample layout; content is ENGLISH by default regardless of UI language — labels are fixed English strings, data values pass through unchanged).
+     Row-generation rule: per room, if EVERY install-date group among the
+     settled rows is a WHOLE batch (all devices of that install date in the
+     room are in the settled rows), emit one batch row per date
+     (M/D | 当日添加批次 | batch count) with subtotal 本期小计； otherwise emit
+     per-(install-month, U) aggregate rows (N月 | {U}U 设备 | count) with
+     subtotal 本月小计. RS note on the subtotal row counts sets over the
+     racks present in the room's settled rows. */
+  function teamReport(project, rows, opts) {
+    var data = project.data;
+    var win = periodWindow(opts.cycle, opts.start);
+    var aoa = [], merges = [];
+    aoa.push(['Team Settlement Report']);
+    aoa.push(['Team: ' + opts.teamName]);
+    aoa.push(['Settlement period: ' + win.start + ' ~ ' + addDays(win.end, -1) + ' (' + (opts.cycle === 'biweek' ? 'Biweekly' : 'Weekly') + ')']);
+    var siteNames = [];
+    (rows || []).forEach(function (r) {
+      var room = null;
+      data.rooms.forEach(function (x) { if (x.name === r.room) room = x; });
+      if (room) {
+        var site = null;
+        (data.sites || []).forEach(function (x) { if (x.id === room.siteId) site = x; });
+        var nm = site ? site.name : '';
+        if (nm && siteNames.indexOf(nm) < 0) siteNames.push(nm);
+      }
+    });
+    aoa.push(['Project: ' + project.name + '\u3000\u3000Site: ' + siteNames.join(', ')]);
+    aoa.push([]);
+    aoa.push(['Date', 'Room', 'Equipment / Details', 'Qty (units)', 'Notes']);
+    merges.push(1, 2, 3, 4);
+    var roomOrder = [];
+    (rows || []).forEach(function (r) { if (roomOrder.indexOf(r.room) < 0) roomOrder.push(r.room); });
+    var grand = 0;
+    roomOrder.forEach(function (roomName, ri) {
+      if (ri > 0) aoa.push([]);
+      var room = null;
+      data.rooms.forEach(function (x) { if (x.name === roomName) room = x; });
+      var rrows = rows.filter(function (r) { return r.room === roomName; });
+      var batchTotals = {};
+      if (room) room.racks.forEach(function (rk) { rk.devices.forEach(function (dv) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(dv.installDate || ''))) batchTotals[dv.installDate] = (batchTotals[dv.installDate] || 0) + 1;
+      }); });
+      var byDate = {};
+      rrows.forEach(function (r) {
+        var k = /^\d{4}-\d{2}-\d{2}$/.test(String(r.installDate || '')) ? r.installDate : '';
+        if (k) byDate[k] = (byDate[k] || 0) + 1;
+      });
+      var dates = Object.keys(byDate).sort();
+      var whole = dates.length > 0 && dates.every(function (dt) { return batchTotals[dt] === byDate[dt]; });
+      var subtotal = 0;
+      if (whole) {
+        dates.forEach(function (dt) {
+          aoa.push([mdLabel(dt), roomName, 'Batch added that day', byDate[dt], '']);
+          subtotal += byDate[dt];
+        });
+      } else {
+        var byMU = {};
+        rrows.forEach(function (r) {
+          var mo = /^\d{4}-\d{2}/.test(String(r.installDate || '')) ? String(r.installDate).slice(0, 7) : roomFallbackMonth(room || { racks: [] });
+          var k = mo + '|' + r.u;
+          (byMU[k] = byMU[k] || { month: mo, u: r.u, count: 0 }).count++;
+        });
+        Object.keys(byMU).sort().forEach(function (k) {
+          var g = byMU[k];
+          aoa.push([MONTHS_EN[parseInt(g.month.slice(5), 10) - 1] || g.month, roomName, g.u + 'U equipment', g.count, '']);
+          subtotal += g.count;
+        });
+      }
+      var rackSet = {};
+      rrows.forEach(function (r) { rackSet[r.rack] = 1; });
+      var rsText = room ? roomSetLines(room, rackSet).map(function (sl) { return 'RS' + sl.size + ' - ' + sl.count + ' set'; }).join('；') : '';
+      aoa.push(['', roomName, whole ? 'Subtotal (this period)' : 'Subtotal (this month)', subtotal, rsText]);
+      grand += subtotal;
+    });
+    aoa.push(['', 'Total', 'Settlement grand total', grand, '']);
+    aoa.push([]);
+    var refParts = [], totRacks = 0, totDevs = 0;
+    data.rooms.forEach(function (room) {
+      var devs = 0;
+      room.racks.forEach(function (rk) { devs += rk.devices.length; });
+      refParts.push(room.name + ' ' + room.racks.length + ' racks · ' + devs + ' units');
+      totRacks += room.racks.length; totDevs += devs;
+    });
+    aoa.push(['Cumulative by room (reference): ' + refParts.join('; ') + '; Project total ' + totRacks + ' racks · ' + totDevs + ' units']);
+    merges.push(aoa.length);
+    aoa.push(['Settlement note: ' + teamNoteFor(opts.teamName, opts.runDate)]);
+    merges.push(aoa.length);
+    return { aoa: aoa, merges: merges, total: grand, sheetName: 'Team Settlement Report' };
+  }
+  /* Team-settlement report filename (user rule): ENGLISH pattern
+     {MM_DD_YYYY}_{teamName} team settlement.xlsx — if the entered name
+     already ends with "team" (case-insensitive) the word is not duplicated.
+     Illegal filename characters are stripped for the filename only. */
+  function teamReportFileName(teamName, refDate) {
+    var d = !refDate ? new Date() : (refDate instanceof Date ? refDate : parseD(refDate));
+    var prefix = pad2(d.getMonth() + 1) + '_' + pad2(d.getDate()) + '_' + d.getFullYear();
+    var nm = String(teamName || '').replace(/[/\\:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+    var suffix = /team$/i.test(nm) ? ' settlement' : ' team settlement';
+    return prefix + '_' + nm + suffix + '.xlsx';
+  }
+  function stampSettledRooms(data, rows, stampStr) {
+    var byName = {};
+    (data.rooms || []).forEach(function (r) { if (!byName[r.name]) byName[r.name] = r; });
+    var stamped = [], seen = {};
+    (rows || []).forEach(function (row) {
+      var room = byName[row.room]; if (!room) return;
+      var month = /^\d{4}-\d{2}/.test(String(row.installDate || '')) ? String(row.installDate).slice(0, 7) : roomFallbackMonth(room);
+      var key = room.id + '|' + month;
+      if (seen[key]) return; seen[key] = 1;
+      if (!room.settledAt) room.settledAt = {};
+      room.settledAt[month] = stampStr;
+      stamped.push({ roomId: room.id, roomName: room.name, month: month });
+    });
+    return stamped;
+  }
+  function splitCounts(files) {
+    var store = mergeSplitFiles(files);
+    return store ? storeCounts(store) : null;
+  }
+  function storeCounts(store) {
+    var c = { projects: 0, sites: 0, rooms: 0, racks: 0, devices: 0 };
+    if (!store) return c;
+    c.projects = store.projects.length;
+    store.projects.forEach(function (p) {
+      c.sites += p.data.sites.length; c.rooms += p.data.rooms.length;
+      p.data.rooms.forEach(function (r) { c.racks += r.racks.length; r.racks.forEach(function (rk) { c.devices += rk.devices.length; }); });
+    });
+    return c;
+  }
+
+
+  /* ---------------- add-path conflict diff (month-blind, whole store) ---------------- */
+  function conflictSignature(group) {
+    return group.map(function (e) { return e.rec.dev.id + ':' + e.field; }).sort().join(',');
+  }
+  function roomOverlapPairs(room) {
+    var n = 0;
+    (room.racks || []).forEach(function (rk) {
+      for (var i = 0; i < rk.devices.length; i++) for (var j = i + 1; j < rk.devices.length; j++) {
+        var a = rk.devices[i], b = rk.devices[j];
+        if (a.ru <= b.ru + b.u - 1 && b.ru <= a.ru + a.u - 1) n++;
+      }
+    });
+    return n;
+  }
+  function snapshotConflicts(data) {
+    var snap = {};
+    (data.rooms || []).forEach(function (room) { snap[room.id] = { sigs: {}, overlaps: roomOverlapPairs(room) }; });
+    conflictGroups(data).forEach(function (g) {
+      var rid = g[0].rec.room ? g[0].rec.room.id : '';
+      if (snap[rid]) snap[rid].sigs[conflictSignature(g)] = 1;
+    });
+    return snap;
+  }
+  function diffConflicts(before, data) {
+    var after = snapshotConflicts(data);
+    var out = [];
+    (data.rooms || []).forEach(function (room) {
+      var b = before[room.id] || { sigs: {}, overlaps: 0 };
+      var a = after[room.id] || { sigs: {}, overlaps: 0 };
+      var port = 0;
+      Object.keys(a.sigs).forEach(function (sig) { if (!b.sigs[sig]) port++; });
+      var overlap = Math.max(0, a.overlaps - b.overlaps);
+      if (port || overlap) out.push({ room: room, roomId: room.id, port: port, overlap: overlap, total: port + overlap });
+    });
+    return out;
+  }
+
+
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
     DRIVE_FOLDER_NAME: DRIVE_FOLDER_NAME, DRIVE_FILE_NAME: DRIVE_FILE_NAME, SYNC_STATUS: SYNC_STATUS,
@@ -696,6 +1341,19 @@
     summaryFrom: summaryFrom, settleKind: settleKind, settleRows: settleRows, settleSetSummary: settleSetSummary,
     composeEndpoint: composeEndpoint, composePsu: composePsu, emptyEpMap: emptyEpMap,
     guessMap: guessMap, buildItems: buildItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
-    EP_TYPES: EP_TYPES
+    EP_TYPES: EP_TYPES,
+    normalizeRackName: normalizeRackName, rackKey: rackKey, rackNameEq: rackNameEq,
+    compareRackNames: compareRackNames, rackInRange: rackInRange, parseRackRange: parseRackRange,
+    rackStatus: rackStatus, roomUndoneCount: roomUndoneCount, deviceOptions: deviceOptions,
+    racksWithDevice: racksWithDevice, aocLinkCount: aocLinkCount, xyzLabels: xyzLabels,
+    pqFilterRecords: pqFilterRecords, pqPaginate: pqPaginate, pqPagePad: pqPagePad, pqSolveFit: pqSolveFit,
+    parseFilenameDate: parseFilenameDate, deviceMonth: deviceMonth, roomFallbackMonth: roomFallbackMonth,
+    roomBatches: roomBatches, monthCards: monthCards, stampBatchDone: stampBatchDone,
+    SPLIT_ROOT_NAME: SPLIT_ROOT_NAME, SPLIT_VERSION: SPLIT_VERSION, sanitizeSplitName: sanitizeSplitName,
+    roomSummary: roomSummary, splitStore: splitStore, mergeSplitFiles: mergeSplitFiles, stampSettledRooms: stampSettledRooms,
+    periodStart: periodStart, periodWindow: periodWindow, recentPeriods: recentPeriods, filterDoneInPeriod: filterDoneInPeriod, rowInstaller: rowInstaller, teamGroups: teamGroups, mondayOf: mondayOf, addDays: addDays, teamNoteFor: teamNoteFor, annotateTeamBatches: annotateTeamBatches, roomSetLines: roomSetLines, teamReport: teamReport, teamReportFileName: teamReportFileName,
+    splitCounts: splitCounts, storeCounts: storeCounts,
+    conflictSignature: conflictSignature, roomOverlapPairs: roomOverlapPairs,
+    snapshotConflicts: snapshotConflicts, diffConflicts: diffConflicts
   };
 });

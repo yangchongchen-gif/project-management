@@ -73,7 +73,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .card {
   background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius);
   padding: 12px 14px; cursor: pointer; user-select: none;
-}
+ position: relative;}
 .card:hover { border-color: var(--border-strong); }
 .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
 .card .ttl { font-weight: 600; font-size: 15px; }
@@ -232,3 +232,29 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
   #printArea .print-set { page-break-inside: avoid; }
   body { background: #fff; }
 }
+
+/* --- V2.0: fixed top task bars (controls pinned, title scrolls away) --- */
+.taskbar { position: sticky; top: 0; z-index: 40; background: var(--surface); padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.taskbar2 { position: sticky; top: 49px; z-index: 39; background: var(--surface); padding: 4px; border-bottom: 1px solid var(--border); }
+.selbar.taskbar { position: sticky; top: auto; bottom: 0; }
+.pq-title { margin: 10px 2px 6px; }
+/* --- board batch cards --- */
+.pcard { position: relative; }
+.card-dots { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 17px; line-height: 1; cursor: pointer; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
+.card-dots:hover { background: var(--surface-2); color: var(--text); }
+.card-menu { position: fixed; z-index: 200; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 9px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 5px; min-width: 160px; display: grid; }
+.card-menu button { border: none; background: transparent; text-align: start; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13.5px; color: var(--text); }
+.card-menu button:hover { background: var(--surface-2); }
+/* --- port-query print: pure black/gray, per-column striping --- */
+.pq-table.pq-print { color: #000; }
+.pq-table.pq-print th, .pq-table.pq-print td { border-color: #9a9a9a; }
+.pq-table.pq-print thead th { background: #d9d9d9; }
+.pq-table.pq-print .pq-grouprow th { background: #bfbfbf; }
+.pq-table.pq-print tbody td:nth-child(even) { background: #f2f2f2; }
+.pq-table.pq-print tbody td:nth-child(odd) { background: #fff; }
+.pq-xyz { font-weight: 600; }
+.rack-cell.st-new { background: #5fb878; }
+.pcard .pmeta.med { font-size: 14px; font-weight: 600; color: var(--text); margin-top: 3px; }
+.pcard .pmeta.dark { color: var(--text); }
+.pcard .pmeta.team-note { color: var(--accent); font-weight: 600; }
+.ro-badge { background: #b26a00; color: #fff; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 8px; }
