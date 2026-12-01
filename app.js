@@ -2230,6 +2230,15 @@ function openModifyTable(roomId, rackName, highlightIds) {
   }
   function scheduleRemark() { if (mtRemarkTimer) clearTimeout(mtRemarkTimer); mtRemarkTimer = setTimeout(remarkConflicts, 250); }
   tbody.addEventListener('input', scheduleRemark);
+  /* One-click editing: focusing any cell selects its whole content, so the
+     user can copy it all at once or delete/retype with one keystroke. The
+     listener is on focusin (focus itself does not bubble), so it covers rows
+     added later too; focus fires only when a field GAINS focus, so a second
+     click inside an already-focused field just places the caret — normal
+     partial editing is never fought. */
+  tbody.addEventListener('focusin', function (e) {
+    if (e.target && e.target.tagName === 'INPUT') { try { e.target.select(); } catch (err) {} }
+  });
   function bindRow(scope) {
     scope.querySelectorAll('[data-rowdel]').forEach(function (b) {
       b.addEventListener('click', function () { b.closest('tr').remove(); scheduleRemark(); });
