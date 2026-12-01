@@ -4,7 +4,7 @@
    I18N_SUBSET (extracted from the desktop i18n.js — same strings). */
 var WEB_I18N = {
   zh: {
-    webStatSites: '机房', webStatRooms: '房间', webSettled: '已结', webUnsettled: '未结', webReadOnly: '只读', webDriveSaved: '已保存到 Drive', webDriveSaveFail: '已下载，Drive 保存失败', webTeamName: '团队名称', webTeamNamePh: '输入团队名称', webMonthSettle: '月结', webTeamSettle: '团队结算', webWeekly: '每周', webBiweekly: '每两周', webPeriod: '周期', webNoInstaller: '未指定', webColInstaller: '负责',
+    webStatSites: '机房', webStatRooms: '房间', webSettled: '已结', webUnsettled: '未结', webReadOnly: '只读', webDriveSaved: '已保存到 Drive', webDriveSaveFail: '已下载，Drive 保存失败', webTeamName: '团队名称', webTeamNamePh: '输入团队名称', webMonthSettle: '月结', webTeamSettle: '团队结算', webWeekly: '每周', webBiweekly: '每两周', webPeriod: '周期', webNoInstaller: '未指定', webColInstaller: '负责', webProjectOverview: '项目总览', webSettings: '设置',
     webConflictIntro: '这次添加新产生了以下冲突（已与全部已有数据比对，不分月份）：', webConflictJump: '查看冲突',
     webNewBtn: '新建', webNewLevel: '＋ 新建', webLevelProject: '项目组', webLevelSite: '机房', webLevelRoom: '房间',
     webImportFileBtn: '导入文件', webBoardShow: '显示', webUnitTai: '台', webMonthLabel: '{m}月',
@@ -50,7 +50,7 @@ var WEB_I18N = {
     webDevSheetMsg: '检测到这是「导出设备表」的回导文件：将按 ID 更新现有设备，新行会添加进来。继续？', webDevDone: '回导完成：更新 {updated}，新增 {added}，跳过 {skipped}', webWizNext: '下一步 →', webPortsSheet: '端口', webLibLoadFail: 'Excel 元件載入失敗，請檢查網絡後再試'
   },
   en: {
-    webStatSites: 'Sites', webStatRooms: 'Rooms', webSettled: 'Settled', webUnsettled: 'Not settled', webReadOnly: 'Read-only', webDriveSaved: 'Saved to Drive', webDriveSaveFail: 'Downloaded; Drive save failed', webTeamName: 'Team name', webTeamNamePh: 'Enter team name', webMonthSettle: 'Monthly settlement', webTeamSettle: 'Team settlement', webWeekly: 'Weekly', webBiweekly: 'Every 2 weeks', webPeriod: 'Period', webNoInstaller: 'Unspecified', webColInstaller: 'Installer',
+    webStatSites: 'Sites', webStatRooms: 'Rooms', webSettled: 'Settled', webUnsettled: 'Not settled', webReadOnly: 'Read-only', webDriveSaved: 'Saved to Drive', webDriveSaveFail: 'Downloaded; Drive save failed', webTeamName: 'Team name', webTeamNamePh: 'Enter team name', webMonthSettle: 'Monthly settlement', webTeamSettle: 'Team settlement', webWeekly: 'Weekly', webBiweekly: 'Every 2 weeks', webPeriod: 'Period', webNoInstaller: 'Unspecified', webColInstaller: 'Installer', webProjectOverview: 'Project overview', webSettings: 'Settings',
     webConflictIntro: 'This addition introduced new conflicts (checked against all existing data, across all months):', webConflictJump: 'View conflicts',
     webNewBtn: 'New', webNewLevel: '＋ New', webLevelProject: 'Project group', webLevelSite: 'Site', webLevelRoom: 'Room',
     webImportFileBtn: 'Import file', webBoardShow: 'Show', webUnitTai: '', webMonthLabel: 'Month {m}',
@@ -96,7 +96,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'This looks like an exported device sheet: existing devices will be updated by ID and new rows added. Continue?', webDevDone: 'Device-sheet import done: {updated} updated, {added} added, {skipped} skipped', webWizNext: 'Next →', webPortsSheet: 'Ports', webLibLoadFail: 'Could not load the Excel library. Check your connection and try again.'
   },
   ar: {
-    webStatSites: 'المواقع', webStatRooms: 'الغرف', webSettled: 'تمت التسوية', webUnsettled: 'غير مسوّاة', webReadOnly: 'للقراءة فقط', webDriveSaved: 'تم الحفظ في Drive', webDriveSaveFail: 'تم التنزيل؛ فشل الحفظ في Drive', webTeamName: 'اسم الفريق', webTeamNamePh: 'أدخل اسم الفريق', webMonthSettle: 'التسوية الشهرية', webTeamSettle: 'تسوية الفريق', webWeekly: 'أسبوعي', webBiweekly: 'كل أسبوعين', webPeriod: 'الفترة', webNoInstaller: 'غير محدد', webColInstaller: 'المسؤول',
+    webStatSites: 'المواقع', webStatRooms: 'الغرف', webSettled: 'تمت التسوية', webUnsettled: 'غير مسوّاة', webReadOnly: 'للقراءة فقط', webDriveSaved: 'تم الحفظ في Drive', webDriveSaveFail: 'تم التنزيل؛ فشل الحفظ في Drive', webTeamName: 'اسم الفريق', webTeamNamePh: 'أدخل اسم الفريق', webMonthSettle: 'التسوية الشهرية', webTeamSettle: 'تسوية الفريق', webWeekly: 'أسبوعي', webBiweekly: 'كل أسبوعين', webPeriod: 'الفترة', webNoInstaller: 'غير محدد', webColInstaller: 'المسؤول', webProjectOverview: 'نظرة عامة على المشروع', webSettings: 'الإعدادات',
     webConflictIntro: 'أدت هذه الإضافة إلى تعارضات جديدة (تمت مقارنتها بكل البيانات الموجودة، عبر كل الأشهر):', webConflictJump: 'عرض التعارضات',
     webNewBtn: 'جديد', webNewLevel: '＋ جديد', webLevelProject: 'مجموعة المشروع', webLevelSite: 'الموقع', webLevelRoom: 'الغرفة',
     webImportFileBtn: 'استيراد ملف', webBoardShow: 'عرض', webUnitTai: '', webMonthLabel: 'شهر {m}',
@@ -142,7 +142,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'يبدو أن هذا ملف جدول أجهزة مُصدَّر: سيتم تحديث الأجهزة الحالية حسب المعرف وإضافة الصفوف الجديدة. متابعة؟', webDevDone: 'اكتمل الاستيراد: تم تحديث {updated}، وإضافة {added}، وتخطي {skipped}', webWizNext: 'التالي ←', webPortsSheet: 'المنافذ', webLibLoadFail: 'تعذر تحميل مكتبة Excel. تحقق من الاتصال وحاول مرة أخرى.'
   },
   ko: {
-    webStatSites: '사이트', webStatRooms: '룸', webSettled: '정산 완료', webUnsettled: '미정산', webReadOnly: '읽기 전용', webDriveSaved: 'Drive에 저장됨', webDriveSaveFail: '다운로드 완료, Drive 저장 실패', webTeamName: '팀 이름', webTeamNamePh: '팀 이름 입력', webMonthSettle: '월 정산', webTeamSettle: '팀 정산', webWeekly: '매주', webBiweekly: '격주', webPeriod: '기간', webNoInstaller: '미지정', webColInstaller: '담당',
+    webStatSites: '사이트', webStatRooms: '룸', webSettled: '정산 완료', webUnsettled: '미정산', webReadOnly: '읽기 전용', webDriveSaved: 'Drive에 저장됨', webDriveSaveFail: '다운로드 완료, Drive 저장 실패', webTeamName: '팀 이름', webTeamNamePh: '팀 이름 입력', webMonthSettle: '월 정산', webTeamSettle: '팀 정산', webWeekly: '매주', webBiweekly: '격주', webPeriod: '기간', webNoInstaller: '미지정', webColInstaller: '담당', webProjectOverview: '프로젝트 개요', webSettings: '설정',
     webConflictIntro: '이번 추가로 새 충돌이 생겼습니다(모든 기존 데이터와 비교, 월 구분 없음):', webConflictJump: '충돌 보기',
     webNewBtn: '새로 만들기', webNewLevel: '＋ 새로 만들기', webLevelProject: '프로젝트 그룹', webLevelSite: '사이트', webLevelRoom: '룸',
     webImportFileBtn: '파일 가져오기', webBoardShow: '표시', webUnitTai: '대', webMonthLabel: '{m}월',
@@ -188,7 +188,7 @@ var WEB_I18N = {
     webDevSheetMsg: '내보낸 장치 표 파일로 보입니다. 기존 장치는 ID로 업데이트되고 새 행은 추가됩니다. 계속할까요?', webDevDone: '가져오기 완료: 업데이트 {updated}, 추가 {added}, 건너뜀 {skipped}', webWizNext: '다음 →', webPortsSheet: '포트', webLibLoadFail: 'Excel 라이브러리를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.'
   },
   ja: {
-    webStatSites: 'サイト', webStatRooms: 'ルーム', webSettled: '精算済み', webUnsettled: '未精算', webReadOnly: '読み取り専用', webDriveSaved: 'Driveに保存しました', webDriveSaveFail: 'ダウンロード完了、Drive保存に失敗', webTeamName: 'チーム名', webTeamNamePh: 'チーム名を入力', webMonthSettle: '月次精算', webTeamSettle: 'チーム精算', webWeekly: '毎週', webBiweekly: '隔週', webPeriod: '期間', webNoInstaller: '未指定', webColInstaller: '担当',
+    webStatSites: 'サイト', webStatRooms: 'ルーム', webSettled: '精算済み', webUnsettled: '未精算', webReadOnly: '読み取り専用', webDriveSaved: 'Driveに保存しました', webDriveSaveFail: 'ダウンロード完了、Drive保存に失敗', webTeamName: 'チーム名', webTeamNamePh: 'チーム名を入力', webMonthSettle: '月次精算', webTeamSettle: 'チーム精算', webWeekly: '毎週', webBiweekly: '隔週', webPeriod: '期間', webNoInstaller: '未指定', webColInstaller: '担当', webProjectOverview: 'プロジェクト概要', webSettings: '設定',
     webConflictIntro: '今回の追加で新しい競合が発生しました（全既存データと照合、月を問わず）：', webConflictJump: '競合を見る',
     webNewBtn: '新規', webNewLevel: '＋ 新規', webLevelProject: 'プロジェクトグループ', webLevelSite: 'サイト', webLevelRoom: 'ルーム',
     webImportFileBtn: 'ファイルを読み込む', webBoardShow: '表示', webUnitTai: '台', webMonthLabel: '{m}月',
@@ -234,7 +234,7 @@ var WEB_I18N = {
     webDevSheetMsg: 'これはエクスポートしたデバイス表のようです。既存のデバイスはIDで更新され、新しい行は追加されます。続行しますか？', webDevDone: 'インポート完了：更新 {updated}、追加 {added}、スキップ {skipped}', webWizNext: '次へ →', webPortsSheet: 'ポート', webLibLoadFail: 'Excelライブラリを読み込めませんでした。接続を確認して再試行してください。'
   },
   es: {
-    webStatSites: 'Sitios', webStatRooms: 'Salas', webSettled: 'Liquidado', webUnsettled: 'No liquidado', webReadOnly: 'Solo lectura', webDriveSaved: 'Guardado en Drive', webDriveSaveFail: 'Descargado; falló el guardado en Drive', webTeamName: 'Nombre del equipo', webTeamNamePh: 'Ingrese el nombre del equipo', webMonthSettle: 'Cierre mensual', webTeamSettle: 'Cierre del equipo', webWeekly: 'Semanal', webBiweekly: 'Cada 2 semanas', webPeriod: 'Periodo', webNoInstaller: 'Sin asignar', webColInstaller: 'Responsable',
+    webStatSites: 'Sitios', webStatRooms: 'Salas', webSettled: 'Liquidado', webUnsettled: 'No liquidado', webReadOnly: 'Solo lectura', webDriveSaved: 'Guardado en Drive', webDriveSaveFail: 'Descargado; falló el guardado en Drive', webTeamName: 'Nombre del equipo', webTeamNamePh: 'Ingrese el nombre del equipo', webMonthSettle: 'Cierre mensual', webTeamSettle: 'Cierre del equipo', webWeekly: 'Semanal', webBiweekly: 'Cada 2 semanas', webPeriod: 'Periodo', webNoInstaller: 'Sin asignar', webColInstaller: 'Responsable', webProjectOverview: 'Vista general del proyecto', webSettings: 'Configuración',
     webConflictIntro: 'Esta adición introdujo nuevos conflictos (comparado con todos los datos existentes, sin importar el mes):', webConflictJump: 'Ver conflictos',
     webNewBtn: 'Nuevo', webNewLevel: '＋ Nuevo', webLevelProject: 'Grupo de proyecto', webLevelSite: 'Sitio', webLevelRoom: 'Sala',
     webImportFileBtn: 'Importar archivo', webBoardShow: 'Mostrar', webUnitTai: '', webMonthLabel: 'Mes {m}',

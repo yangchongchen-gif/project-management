@@ -58,12 +58,21 @@ function setLang(lg) {
 function applyLangChrome() {
   document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : uiLang;
   document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
-  var sel = document.getElementById('langSel');
-  if (sel) sel.value = uiLang;
+  ['loginLangSel', 'setLangSel'].forEach(function (id) {
+    var s2 = document.getElementById(id); if (s2) s2.value = uiLang;
+  });
   var ll = document.getElementById('langLabel'); if (ll) ll.textContent = t('langLabel');
   var sw = document.getElementById('switchDsBtn'); if (sw) sw.textContent = t('webSwitchDataset');
   var so = document.getElementById('signOutBtn'); if (so) so.textContent = t('webSignOut');
   var bt = document.getElementById('brandTitle'); if (bt) bt.textContent = t('appTitle');
+  applyRailLabels();
+  updateRailSync();
+}
+function langOptionsHtml() {
+  var names = { zh: '中文', en: 'English', ar: 'العربية', ko: '한국어', ja: '日本語', es: 'Español' };
+  return LANGS.map(function (lg) {
+    return '<option value="' + lg + '"' + (lg === uiLang ? ' selected' : '') + '>' + names[lg] + '</option>';
+  }).join('');
 }
 
 /* ---------------- tiny DOM helpers ---------------- */
@@ -170,6 +179,7 @@ function isRO() { return !!S.readOnly; }
 function applyRoBadge() {
   var b = $('roBadge');
   if (b) { b.hidden = !isRO(); b.textContent = isRO() ? t('webReadOnly') : ''; }
+  updateRailSync();
 }
 /* Dataset-level read-only detection: the LabelTool folder's
    capabilities.canEdit is the signal. Re-checked on every dataset open. */
@@ -200,6 +210,99 @@ function setSyncStatus(st) {
   if (txt) txt.textContent = S.localMode ? t('webSyncLocal') : t(SYNC_TEXT_KEY[st] || 'driveNotConnected');
   var acct = $('acctBox');
   if (acct) acct.textContent = S.email ? t('webSignedInAs', { email: S.email }) : '';
+  updateRailSync();
+}
+
+/* ---------------- right icon rail (main screens) ----------------
+   Slim fixed rail on the right edge: board / project overview / port query /
+   summary / settlement / sync status, with Settings pinned to the bottom.
+   The language switcher lives in the Settings panel (and on the login
+   screen pre-login) — there is no standalone header selector anymore. */
+var RAIL_ACTIVE = { board: 'railBoard', project: 'railProject', room: 'railProject', pq: 'railPq', summary: 'railSummary', settle: 'railSettle' };
+function applyRailLabels() {
+  var map = { railBoard: 'boardTitle', railProject: 'webProjectOverview', railPq: 'webPortQuery', railSummary: 'webSummary', railSettle: 'webSettle', railSettings: 'webSettings' };
+  Object.keys(map).forEach(function (id) {
+    var b = $(id); if (!b) return;
+    var s = t(map[id]);
+    b.title = s;
+    b.setAttribute('aria-label', s);
+  });
+}
+function railSyncLabel() {
+  if (isRO()) return t('webReadOnly');
+  return S.localMode ? t('webSyncLocal') : t(SYNC_TEXT_KEY[S.syncStatus] || 'driveNotConnected');
+}
+function updateRailSync() {
+  var btn = $('railSync'); if (!btn) return;
+  var label = railSyncLabel();
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  var dot = $('railSyncDot');
+  if (dot) dot.className = 'rdot dot ' + (isRO() ? 'ro' : S.syncStatus);
+  btn.classList.toggle('spinning', !isRO() && S.syncStatus === 'syncing');
+}
+function syncRail() {
+  var rail = $('rail'); if (!rail) return;
+  var n = S.screen && S.screen.name;
+  var on = !!RAIL_ACTIVE[n];
+  rail.hidden = !on;
+  document.body.classList.toggle('has-rail', on);
+  if (!on) return;
+  ['railBoard', 'railProject', 'railPq', 'railSummary', 'railSettle'].forEach(function (id) {
+    var b = $(id); if (b) b.classList.toggle('active', RAIL_ACTIVE[n] === id);
+  });
+  applyRailLabels();
+  updateRailSync();
+}
+function railGoProject() {
+  if (!S.store || !proj()) { renderBoard(); return; }
+  renderProject();
+}
+function railGoPq() {
+  if (!S.store || !proj()) { renderBoard(); return; }
+  var roomId = null;
+  if (S.screen.name === 'room' && S.screen.roomId) roomId = S.screen.roomId;
+  else if (S.screen.name === 'pq' && S.pq && S.pq.roomId) roomId = S.pq.roomId;
+  if (roomId) { enterRoomPq(S.store.activeId, roomId); return; }
+  S.pq = { stage: 'site', siteId: null, roomId: null, q: '' };
+  renderPortQuery();
+}
+function railGoSummary() {
+  if (!S.store || !proj()) { renderBoard(); return; }
+  S.screen = { name: 'summary' };
+  renderSummary();
+}
+function railGoSettle() {
+  if (!S.store || !proj()) { renderBoard(); return; }
+  if (S.settleF) S.settleF.month = '';
+  S.settleMode = 'month';
+  S.screen = { name: 'settle' };
+  renderSettle();
+}
+function railSyncClick() {
+  if (isRO()) { toast(t('webReadOnly')); return; }
+  if (S.localMode) { toast(t('webSyncLocal')); return; }
+  pushNow();
+}
+function openSettingsPanel() {
+  var html = modalHead(t('webSettings'))
+    + '<div class="frow"><label>' + esc(t('langLabel')) + '</label>'
+    + '<select id="setLangSel" class="langsel">' + langOptionsHtml() + '</select></div>'
+    + (S.email ? '<p class="hint">' + esc(t('webSignedInAs', { email: S.email })) + '</p>' : '')
+    + '<p class="hint">' + esc(railSyncLabel()) + '</p>';
+  openModal(html);
+  var sel = $('setLangSel');
+  if (sel) sel.addEventListener('change', function () { setLang(this.value); openSettingsPanel(); });
+}
+function wireRail() {
+  var on = function (id, fn) { var b = $(id); if (b) b.addEventListener('click', fn); };
+  on('railBoard', function () { renderBoard(); });
+  on('railProject', railGoProject);
+  on('railPq', railGoPq);
+  on('railSummary', railGoSummary);
+  on('railSettle', railGoSettle);
+  on('railSync', railSyncClick);
+  on('railSettings', openSettingsPanel);
 }
 
 /* ---------------- Google sign-in (GIS token client) ---------------- */
@@ -753,6 +856,7 @@ window.addEventListener('online', function () { if (S.syncStatus === 'offline-pe
 /* ---------------- login / picker screens ---------------- */
 function renderLogin(errMsg) {
   S.screen = { name: 'login' };
+  syncRail();
   $('topbar').hidden = false;
   $('switchDsBtn').hidden = true; $('signOutBtn').hidden = true;
   setSyncStatus(S.localMode ? 'synced' : 'not-connected');
@@ -765,9 +869,13 @@ function renderLogin(errMsg) {
       ? '<button type="button" class="btn" id="loginBtn">' + esc(t('webLoginBtn')) + '</button>'
       : '<p class="hint" style="color:var(--danger)">' + esc(t('webNotConfigured')) + '</p>')
     + (S.localMode ? '<p class="hint">' + esc(t('webLocalMode')) + '</p>' : '')
+    + '<div style="margin-top:16px"><label class="langwrap" style="justify-content:center"><span id="langLabel">' + esc(t('langLabel')) + '</span>'
+    + '<select id="loginLangSel" class="langsel">' + langOptionsHtml() + '</select></label></div>'
     + '</div>';
   var btn = $('loginBtn');
   if (btn) btn.addEventListener('click', function () { requestToken(true); });
+  var lsel = $('loginLangSel');
+  if (lsel) lsel.addEventListener('change', function () { setLang(this.value); });
 }
 /* Bandwidth-saving startup path: when a dataset is already chosen and a local
    copy exists, fetch ONLY the Drive file metadata (modifiedTime). If the remote
@@ -834,6 +942,7 @@ function onSignedIn() {
 }
 function renderPicker(cands) {
   S.screen = { name: 'picker' };
+  syncRail();
   $('switchDsBtn').hidden = true;
   var html = '<div class="login-wrap" style="max-width:560px;text-align:start"><h2>' + esc(t('webPickTitle')) + '</h2>'
     + '<p class="hint">' + esc(cands.length ? t('webPickHint') : t('webNoDataset')) + '</p><div class="pick-list">';
@@ -896,7 +1005,7 @@ function rerender() {
 /* ---------------- boot ---------------- */
 document.addEventListener('DOMContentLoaded', function () {
   applyLangChrome();
-  $('langSel').addEventListener('change', function () { setLang(this.value); });
+  wireRail();
   $('signOutBtn').addEventListener('click', signOut);
   $('switchDsBtn').addEventListener('click', function () {
     if (!S.accessToken) { renderLogin(''); return; }
@@ -1141,6 +1250,7 @@ function setBatchStatus(info, col, installerName) {
 }
 function renderBoard() {
   S.screen = { name: 'board' };
+  syncRail();
   var batches = allBatchCards();
   var months = [];
   batches.forEach(function (b) { if (months.indexOf(b.month) < 0) months.push(b.month); });
@@ -1516,6 +1626,7 @@ function boardRestoreModal() {
 /* ==================== project overview （机房总览） ==================== */
 function renderProject() {
   S.screen = { name: 'project' };
+  syncRail();
   var p = proj(), d = data();
   if (!p || !d) { renderBoard(); return; }
   C.ensureSites(d);
@@ -1735,6 +1846,7 @@ function renderRoom(roomId) {
   var room = d ? C.roomById(d, roomId) : null;
   if (!room) { renderProject(); return; }
   S.screen = { name: 'room', roomId: roomId };
+  syncRail();
   closeFloatWin();
   var cmap = C.conflictMap(d);
   var groups = C.conflictGroups(d).filter(function (g) { return g.some(function (e) { return e.rec.room.id === room.id; }); });
@@ -2927,6 +3039,7 @@ function renderPortQuery() {
   var d = data();
   if (!d) { renderBoard(); return; }
   S.screen = { name: 'pq' };
+  syncRail();
   var pq = S.pq;
   var crumbs = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('pqTitle')) + '</b></div>';
   var html = crumbs;
@@ -3226,6 +3339,7 @@ function renderSummary() {
   var d = data();
   if (!d) { renderBoard(); return; }
   S.screen = { name: 'summary' };
+  syncRail();
   var f = S.sumF || (S.sumF = { roomId: '', model: '', setSize: 0, preset: 'all', from: '', to: '' });
   var all = C.allRecords(d);
   var models = [], sizes = [];
@@ -3307,6 +3421,7 @@ function renderSettle() {
   var d = data();
   if (!d) { renderBoard(); return; }
   S.screen = { name: 'settle' };
+  syncRail();
   var f = S.settleF || (S.settleF = { kind: '', u: '', model: '', room: '', month: '' });
   var all = C.settleRows(d);
   var us = [], models = [], rooms = [];

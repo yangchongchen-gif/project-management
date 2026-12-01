@@ -259,3 +259,25 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .pcard .pmeta.dark { color: var(--text); }
 .pcard .pmeta.team-note { color: var(--accent); font-weight: 600; }
 .ro-badge { background: #b26a00; color: #fff; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 8px; }
+
+/* --- right icon rail (main screens only; settings pinned to the bottom) --- */
+.rail {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 54px; z-index: 80;
+  background: var(--surface); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0;
+}
+.rail-btn {
+  width: 40px; height: 40px; flex: none; position: relative;
+  border: none; background: transparent; border-radius: 10px; cursor: pointer;
+  color: var(--muted); display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.rail-btn:hover { background: var(--surface-2); color: var(--text); }
+.rail-btn.active { background: var(--accent-soft); color: var(--accent-dark); }
+.rail-btn svg { width: 21px; height: 21px; }
+.rail-btn .rdot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border: 1.5px solid var(--surface); }
+.dot.ro { background: #b26a00; }
+.rail-btn.spinning svg { animation: railspin 1.1s linear infinite; }
+@keyframes railspin { to { transform: rotate(360deg); } }
+.rail-spacer { flex: 1; }
+body.has-rail .screen { padding-right: 70px; }
+body.has-rail .topbar { padding-right: 68px; }
