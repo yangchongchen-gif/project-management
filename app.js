@@ -2158,6 +2158,7 @@ function openModifyTable(roomId, rackName, highlightIds) {
   racks.forEach(function (rk) {
     rk.devices.slice().sort(function (a, b) { return b.ru - a.ru; }).forEach(function (dv) { rows.push(dv); });
   });
+  function confCls(dev, f) { return (dev && cmap[dev.id] && cmap[dev.id][f]) ? ' class="port-conflict"' : ''; }
   function rowHtml(dev, isNew) {
     var hl = dev && ((highlightIds && highlightIds[dev.id]) || cmap[dev.id]);
     var devRack = dev ? (C.findDevice(d, dev.id) || {}).rack : null;
@@ -2166,11 +2167,11 @@ function openModifyTable(roomId, rackName, highlightIds) {
       + '<td><input type="number" data-c="ru" value="' + (dev ? dev.ru : '') + '"></td>'
       + '<td><input type="number" data-c="u" value="' + (dev ? dev.u : 1) + '"></td>'
       + '<td><input type="text" data-c="model" value="' + (dev ? esc(dev.model) : '') + '"></td>'
-      + '<td><input type="text" data-c="eth0" value="' + (dev ? esc(dev.eth0) : '') + '"></td>'
-      + '<td><input type="text" data-c="eth1" value="' + (dev ? esc(dev.eth1) : '') + '"></td>'
-      + '<td><input type="text" data-c="bmc" value="' + (dev ? esc(dev.bmc) : '') + '"></td>'
-      + '<td><input type="text" data-c="psu1" value="' + (dev ? esc(dev.psu1) : '') + '"></td>'
-      + '<td><input type="text" data-c="psu2" value="' + (dev ? esc(dev.psu2) : '') + '"></td>'
+      + '<td><input type="text" data-c="eth0"' + confCls(dev, 'eth0') + ' value="' + (dev ? esc(dev.eth0) : '') + '"></td>'
+      + '<td><input type="text" data-c="eth1"' + confCls(dev, 'eth1') + ' value="' + (dev ? esc(dev.eth1) : '') + '"></td>'
+      + '<td><input type="text" data-c="bmc"' + confCls(dev, 'bmc') + ' value="' + (dev ? esc(dev.bmc) : '') + '"></td>'
+      + '<td><input type="text" data-c="psu1"' + confCls(dev, 'psu1') + ' value="' + (dev ? esc(dev.psu1) : '') + '"></td>'
+      + '<td><input type="text" data-c="psu2"' + confCls(dev, 'psu2') + ' value="' + (dev ? esc(dev.psu2) : '') + '"></td>'
       + '<td><button type="button" class="btn ghost sm" data-rowdone="' + (dev ? esc(dev.id) : '') + '">' + (dev && dev.doneAt ? '✓' : esc(t('webComplete'))) + '</button></td>'
       + '<td><button type="button" class="btn danger sm" data-rowdel="1">✕</button></td></tr>';
   }
@@ -2183,9 +2184,55 @@ function openModifyTable(roomId, rackName, highlightIds) {
     + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
     + '<button type="button" class="btn" id="mtSave">' + esc(t('webSaveTable')) + '</button></div>', true);
   var tbody = box.querySelector('#mtTable tbody');
+  /* Live conflict re-marking: rebuild a scratch copy of the store with the
+     table's current (unsaved) values, recompute the conflict map, and toggle
+     ONLY the .port-conflict classes — no re-render, so focus and in-progress
+     edits are never lost. Rows deleted from the table stop counting; new
+     unsaved rows join under a temporary id. */
+  var MT_PORT_FIELDS = ['eth0', 'eth1', 'bmc', 'psu1', 'psu2'];
+  var mtTmpSeq = 0, mtRemarkTimer = null;
+  function remarkConflicts() {
+    var work;
+    try { work = JSON.parse(JSON.stringify(d)); } catch (e) { return; }
+    var wroom = C.roomById(work, roomId);
+    if (!wroom) return;
+    var shown = {};
+    racks.forEach(function (rk) { shown[rk.name] = true; });
+    var present = {};
+    tbody.querySelectorAll('tr').forEach(function (tr) { var id = tr.getAttribute('data-devrow'); if (id) present[id] = true; });
+    wroom.racks.forEach(function (wrk) {
+      if (shown[wrk.name]) wrk.devices = wrk.devices.filter(function (dv) { return present[dv.id]; });
+    });
+    tbody.querySelectorAll('tr').forEach(function (tr) {
+      function v(c) { var i = tr.querySelector('[data-c="' + c + '"]'); return i ? i.value.trim() : ''; }
+      var vals = { eth0: v('eth0'), eth1: v('eth1'), bmc: v('bmc'), psu1: v('psu1'), psu2: v('psu2') };
+      var id = tr.getAttribute('data-devrow') || '';
+      if (id) {
+        var f = C.findDevice(work, id);
+        if (f) Object.assign(f.dev, vals);
+      } else {
+        if (!v('model') && !vals.eth0 && !vals.bmc && !vals.psu1 && !vals.psu2) return;
+        var tid = tr.getAttribute('data-tmpid');
+        if (!tid) { tid = 'tmpmt' + (++mtTmpSeq); tr.setAttribute('data-tmpid', tid); }
+        var wrk = C.findRack(wroom, (multi ? v('rack') : '') || tr.getAttribute('data-rackname') || rack.name) || wroom.racks[0];
+        if (wrk) wrk.devices.push({ id: tid, model: v('model'), ru: parseInt(v('ru'), 10) || 0, u: 1, eth0: vals.eth0, eth1: vals.eth1, bmc: vals.bmc, psu1: vals.psu1, psu2: vals.psu2 });
+      }
+    });
+    var wm = C.conflictMap(work);
+    tbody.querySelectorAll('tr').forEach(function (tr) {
+      var id = tr.getAttribute('data-devrow') || tr.getAttribute('data-tmpid') || '';
+      var cm = id ? wm[id] : null;
+      MT_PORT_FIELDS.forEach(function (f) {
+        var inp = tr.querySelector('[data-c="' + f + '"]');
+        if (inp) inp.classList.toggle('port-conflict', !!(cm && cm[f]));
+      });
+    });
+  }
+  function scheduleRemark() { if (mtRemarkTimer) clearTimeout(mtRemarkTimer); mtRemarkTimer = setTimeout(remarkConflicts, 250); }
+  tbody.addEventListener('input', scheduleRemark);
   function bindRow(scope) {
     scope.querySelectorAll('[data-rowdel]').forEach(function (b) {
-      b.addEventListener('click', function () { b.closest('tr').remove(); });
+      b.addEventListener('click', function () { b.closest('tr').remove(); scheduleRemark(); });
     });
     scope.querySelectorAll('[data-rowdone]').forEach(function (b) {
       b.addEventListener('click', function () {

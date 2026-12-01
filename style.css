@@ -191,6 +191,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .pq-table thead th { background: #e8ebee; font-weight: 600; }
 .pq-table .pq-grouprow th { background: #d8dde2; text-align: center; }
 .pq-conflict-cell { background: #fdecea !important; color: #8f1d12; }
+.tbl input.port-conflict { border: 2px solid #d93025; border-radius: 8px; background: #fdecea; }
 .pq-editable-cell { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .pq-editable-cell:hover { background: var(--accent-soft); }
 .pq-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
