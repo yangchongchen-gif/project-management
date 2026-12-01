@@ -619,7 +619,14 @@
      (desktop app.js). Base slots are claimed in order rack/ru/model/height/
      room/set, each column used at most once, rack never takes a 'set' column.
      Endpoint/PSU segments are found via per-column context = the group row
-     above the header row (merged cells carried right) + the header itself. */
+     above the header row (merged cells carried right) + the header itself.
+     Two narrow extensions over the desktop patterns, both from the user's
+     real Port Map files (SC4S1 / M94 / Nov_12 shapes):
+       - the height column may be headed just "Ht" (letters-only match);
+       - a "Set Size" column binds the set slot ONLY when the group row
+         labels its segment "Group" (the real Port Map shape). A bare
+         "Set Size" header with no group row still stays unbound, exactly
+         like the desktop (see the parity test in tests/test-core.js). */
   function guessMap(headers, groupRow) {
     var pats = {
       rack: ['rack', '机柜', 'server loc', 'loc'], ru: ['server ru', 'start', '起始', 'ru'],
@@ -633,7 +640,9 @@
         if (used[i]) continue;
         var h = String(headers[i] == null ? '' : headers[i]).toLowerCase();
         if (slot === 'rack' && h.indexOf('set') >= 0) continue;
-        if (pats[slot].some(function (p) { return h.indexOf(p) >= 0; })) { m[slot] = i; used[i] = 1; break; }
+        var hit = pats[slot].some(function (p) { return h.indexOf(p) >= 0; });
+        if (!hit && slot === 'height' && h.replace(/[^a-z]/g, '') === 'ht') hit = true;
+        if (hit) { m[slot] = i; used[i] = 1; break; }
       }
     });
     var structural = {};
@@ -643,6 +652,13 @@
       if (g) grp = g;
       return (grp + ' ' + String(h == null ? '' : h)).toLowerCase();
     });
+    if (m.set < 0 && groupRow) {
+      for (var si = 0; si < headers.length; si++) {
+        if (used[si]) continue;
+        var sh = String(headers[si] == null ? '' : headers[si]).toLowerCase();
+        if (sh.indexOf('set size') >= 0 && contexts[si].indexOf('group ') === 0) { m.set = si; used[si] = 1; break; }
+      }
+    }
     function pickFrom(cols, test) {
       for (var j = 0; j < cols.length; j++) {
         var i = cols[j];

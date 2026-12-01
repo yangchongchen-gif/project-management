@@ -2599,7 +2599,7 @@ function wizRender() {
     var headers = (aoa[W.headerIdx] || []).map(function (v) { return String(v == null ? '' : v); });
     if (!W.map) {
       var saved = d.maps && d.maps[W.sheetName];
-      W.map = saved ? C.emptyEpMap(saved) : C.guessMap(headers, W.headerIdx === 1 ? aoa[0] : null);
+      W.map = saved ? C.emptyEpMap(saved) : C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
       // ensure all slots exist
       var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
       Object.keys(full).forEach(function (k) { if (W.map[k] == null) W.map[k] = full[k]; });
@@ -2905,7 +2905,7 @@ function devSheetImport(dm) {
 /* ---- 提取端口 (retained source sheets + saved maps) ---- */
 function detectHeaderIdx(aoa) {
   for (var h = 0; h < Math.min(6, aoa.length); h++) {
-    var gm = C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h === 1 ? aoa[0] : null);
+    var gm = C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null);
     if (gm.rack >= 0 && gm.ru >= 0 && gm.model >= 0) return h;
   }
   return 0;
@@ -2930,7 +2930,7 @@ function openExtractModal() {
     var sheet = box.querySelector('#exSheet').value;
     var aoa = d.srcSheets[sheet];
     var h = detectHeaderIdx(aoa);
-    var map = (d.maps && d.maps[sheet]) ? C.emptyEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h === 1 ? aoa[0] : null);
+    var map = (d.maps && d.maps[sheet]) ? C.emptyEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null);
     var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
     Object.keys(full).forEach(function (k) { if (map[k] == null) map[k] = full[k]; });
     lastItems = C.buildItems(aoa, h + 1, map, '');
