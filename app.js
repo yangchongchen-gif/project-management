@@ -1275,15 +1275,18 @@ function renderBoard() {
       count = doneCards.length;
       doneCards.forEach(function (c) {
         var key = c.projectId + '|' + c.roomId + '|' + c.month;
-        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + '" data-mcard="' + esc(key) + '">'
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (S.openCards && S.openCards[key] ? ' open' : '') + '" data-mcard="' + esc(key) + '">'
           + (isRO() ? '' : '<button type="button" class="card-dots" data-mdots="' + esc(key) + '">···</button>')
+          + '<span class="card-chev">▸</span>'
           + '<div class="pname">' + esc(c.projectName) + '</div>'
           + '<div class="pmeta">' + esc(c.siteName) + '-' + esc(c.roomName) + '</div>'
           + '<div class="pmeta med">' + esc(c.roomName) + ' - ' + esc(t('webMonthLabel', { m: parseInt(c.month.slice(5), 10) })) + ' '
           + (c.settledAt ? esc(t('webSettled')) + ' ' + esc(fmtSettled(c.settledAt)) : esc(t('webUnsettled'))) + '</div>'
+          + '<div class="pdetails">'
           + c.modelList.map(function (mm) { return '<div class="pmeta dark">' + esc(mm.model) + ' ' + mm.u + 'U ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
           + (c.setLines || []).map(function (sl) { return '<div class="pmeta">RS' + sl.size + ' - ' + sl.count + ' set</div>'; }).join('')
           + (c.rackRange ? '<div class="pmeta">' + esc(c.rackRange) + '</div>' : '')
+          + '</div>'
           + '<div class="pmeta">' + c.count + esc(t('webUnitTai')) + '</div>'
           + '</article>';
       });
@@ -1293,13 +1296,16 @@ function renderBoard() {
       colBatches.forEach(function (b) {
         var key = b.projectId + '|' + b.roomId + '|' + b.date;
         var md = parseInt(b.date.slice(5, 7), 10) + '/' + parseInt(b.date.slice(8), 10);
-        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + '" data-bcard="' + esc(key) + '">'
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (S.openCards && S.openCards[key] ? ' open' : '') + '" data-bcard="' + esc(key) + '">'
           + '<button type="button" class="card-dots" data-dots="' + esc(key) + '">···</button>'
+          + '<span class="card-chev">▸</span>'
           + '<div class="pname">' + esc(b.projectName) + '</div>'
           + '<div class="pmeta">' + esc(b.siteName) + ' · ' + esc(b.roomName) + '</div>'
           + '<div class="pmeta">' + md + '：+' + b.count + esc(t('webUnitTai')) + '</div>'
           + (b.rackRange ? '<div class="pmeta">' + esc(b.rackRange) + '</div>' : '')
+          + '<div class="pdetails">'
           + b.models.map(function (mm) { return '<div class="pmeta">' + mm.u + 'U ' + esc(mm.model) + ' ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
+          + '</div>'
           + (b.installer ? '<div class="pmeta">' + esc(t('webInstallerLabel')) + esc(b.installer) + '</div>' : '')
           + (b.teamNote ? '<div class="pmeta team-note">' + esc(b.teamNote) + '</div>' : '')
           + '</article>';
@@ -1333,6 +1339,10 @@ function renderBoard() {
       if (e.target.closest('button')) return;
       S.selectedCardId = key;
       $('screen').querySelectorAll('.pcard').forEach(function (x) { x.classList.toggle('sel', x === card); });
+      if (card._dragged) { card._dragged = false; return; }
+      S.openCards = S.openCards || {};
+      if (S.openCards[key]) delete S.openCards[key]; else S.openCards[key] = 1;
+      card.classList.toggle('open', !!S.openCards[key]);
     });
     card.addEventListener('dblclick', function (e) {
       if (e.target.closest('button')) return;
@@ -1383,6 +1393,7 @@ function attachBatchDrag(card, info) {
       if (ghost) ghost.remove();
       card.style.opacity = '';
       $('screen').querySelectorAll('.bcol').forEach(function (c) { c.classList.remove('dragover'); });
+      if (dragging) card._dragged = true;
       if (!dragging) return;
       var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
       var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;

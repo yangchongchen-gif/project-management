@@ -243,6 +243,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .pcard { position: relative; }
 .card-dots { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 17px; line-height: 1; cursor: pointer; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
 .card-dots:hover { background: var(--surface-2); color: var(--text); }
+.pcard .pdetails { display: none; }
+.pcard.open .pdetails { display: block; }
+.card-chev { position: absolute; top: 9px; right: 40px; color: var(--muted); font-size: 11px; line-height: 1; transition: transform .15s; pointer-events: none; }
+.pcard.open .card-chev { transform: rotate(90deg); }
 .card-menu { position: fixed; z-index: 200; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 9px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 5px; min-width: 160px; display: grid; }
 .card-menu button { border: none; background: transparent; text-align: start; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13.5px; color: var(--text); }
 .card-menu button:hover { background: var(--surface-2); }
