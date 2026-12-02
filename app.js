@@ -1440,18 +1440,21 @@ function attachBatchDrag(card, info) {
     if (isRO()) return; /* read-only: no dragging at all */
     if (e.target.closest('button') || e.button > 0) return;
     var startX = e.clientX, startY = e.clientY, dragging = false, ghost = null;
+    var rect0 = card.getBoundingClientRect();
+    var grabDX = e.clientX - rect0.left, grabDY = e.clientY - rect0.top;
     function move(ev) {
       if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 7) {
         dragging = true;
         ghost = card.cloneNode(true);
         ghost.className += ' drag-ghost';
         ghost.style.width = card.offsetWidth + 'px';
+        ghost.style.margin = '0';
         document.body.appendChild(ghost);
         card.style.opacity = '.35';
       }
       if (dragging && ghost) {
-        ghost.style.left = (ev.clientX - 30) + 'px';
-        ghost.style.top = (ev.clientY - 20) + 'px';
+        ghost.style.left = (ev.clientX - grabDX) + 'px';
+        ghost.style.top = (ev.clientY - grabDY) + 'px';
         $('screen').querySelectorAll('.bcol').forEach(function (c) { c.classList.remove('dragover'); });
         var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
         var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;
