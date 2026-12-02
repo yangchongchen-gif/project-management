@@ -1144,6 +1144,7 @@ function openCardMenu(anchor, info) {
   menu.style.top = (rect.bottom + 4) + 'px';
   menu.innerHTML = '<button type="button" data-mact="open">' + esc(t('boardOpen')) + '</button>'
     + '<button type="button" data-mact="pq">' + esc(t('webPortQuery')) + '</button>'
+    + '<button type="button" data-mact="elev">' + esc(t('elevName')) + '</button>'
     + (isRO() ? ''
       : '<button type="button" data-mact="rename">' + esc(t('rename')) + '</button>'
       + '<button type="button" data-mact="export">' + esc(t('exportBtn')) + '</button>'
@@ -1155,6 +1156,20 @@ function openCardMenu(anchor, info) {
       closeCardMenu();
       if (act === 'open') enterRoom(info.projectId, info.roomId);
       else if (act === 'pq') enterRoomPq(info.projectId, info.roomId);
+      else if (act === 'elev') {
+        enterRoom(info.projectId, info.roomId);
+        var rm2 = C.roomById(data(), info.roomId);
+        if (rm2 && rm2.racks.length) {
+          var names2 = rm2.racks.map(function (r) { return r.name; });
+          var bt2 = (C.roomBatches(proj(), rm2) || []).filter(function (x) { return x.date === info.date; })[0];
+          if (bt2 && bt2.records && bt2.records.length) {
+            var seen2 = {}; bt2.records.forEach(function (r) { seen2[r.rack.name] = 1; });
+            var scoped = names2.filter(function (n) { return seen2[n]; });
+            if (scoped.length) names2 = scoped;
+          }
+          openFloatWin(rm2, names2);
+        }
+      }
       else if (act === 'rename') boardRenameProject(info.projectId);
       else if (act === 'export') boardExportProject(info.projectId);
       else if (act === 'delete') boardDeleteProject(info.projectId);
@@ -1279,6 +1294,11 @@ function setBatchStatus(info, col, installerName) {
 function renderBoard() {
   S.screen = { name: 'board' };
   syncRail();
+  function cardOpen(key, colCount) {
+    if (S.closedCards && S.closedCards[key]) return false;
+    if (S.openCards && S.openCards[key]) return true;
+    return colCount <= 1; /* a lone card in its column: nothing follows it, show the details */
+  }
   var batches = allBatchCards();
   var months = [];
   batches.forEach(function (b) { if (months.indexOf(b.month) < 0) months.push(b.month); });
@@ -1303,7 +1323,7 @@ function renderBoard() {
       count = doneCards.length;
       doneCards.forEach(function (c) {
         var key = c.projectId + '|' + c.roomId + '|' + c.month;
-        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (S.openCards && S.openCards[key] ? ' open' : '') + '" data-mcard="' + esc(key) + '">'
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (cardOpen(key, doneCards.length) ? ' open' : '') + '" data-mcard="' + esc(key) + '">'
           + (isRO() ? '' : '<button type="button" class="card-dots" data-mdots="' + esc(key) + '">···</button>')
           + '<span class="card-chev">▸</span>'
           + '<div class="pname">' + esc(c.projectName) + '</div>'
@@ -1324,7 +1344,7 @@ function renderBoard() {
       colBatches.forEach(function (b) {
         var key = b.projectId + '|' + b.roomId + '|' + b.date;
         var md = parseInt(b.date.slice(5, 7), 10) + '/' + parseInt(b.date.slice(8), 10);
-        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (S.openCards && S.openCards[key] ? ' open' : '') + '" data-bcard="' + esc(key) + '">'
+        cardsHtml += '<article class="pcard' + (S.selectedCardId === key ? ' sel' : '') + (cardOpen(key, colBatches.length) ? ' open' : '') + '" data-bcard="' + esc(key) + '">'
           + '<button type="button" class="card-dots" data-dots="' + esc(key) + '">···</button>'
           + '<span class="card-chev">▸</span>'
           + '<div class="pname">' + esc(b.projectName) + '</div>'
@@ -1368,9 +1388,10 @@ function renderBoard() {
       S.selectedCardId = key;
       $('screen').querySelectorAll('.pcard').forEach(function (x) { x.classList.toggle('sel', x === card); });
       if (card._dragged) { card._dragged = false; return; }
-      S.openCards = S.openCards || {};
-      if (S.openCards[key]) delete S.openCards[key]; else S.openCards[key] = 1;
-      card.classList.toggle('open', !!S.openCards[key]);
+      S.openCards = S.openCards || {}; S.closedCards = S.closedCards || {};
+      var nowOpen = card.classList.contains('open');
+      if (nowOpen) { delete S.openCards[key]; S.closedCards[key] = 1; } else { delete S.closedCards[key]; S.openCards[key] = 1; }
+      card.classList.toggle('open', !nowOpen);
     });
     card.addEventListener('dblclick', function (e) {
       if (e.target.closest('button')) return;
