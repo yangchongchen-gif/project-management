@@ -1434,43 +1434,54 @@ function renderBoard() {
     });
   });
 }
-/* Pointer-based drag (mouse + touch) for batch / month cards. */
+/* Pointer-based drag (mouse + touch) for batch / month cards.
+   The card itself is moved with a transform built from pointer DELTAS
+   (clientX/Y differences only) — no absolute positioning, so scrolling,
+   zoom or offset parents can never make it drift from the cursor. */
 function attachBatchDrag(card, info) {
   card.addEventListener('pointerdown', function (e) {
     if (isRO()) return; /* read-only: no dragging at all */
     if (e.target.closest('button') || e.button > 0) return;
-    var startX = e.clientX, startY = e.clientY, dragging = false, ghost = null;
-    var rect0 = card.getBoundingClientRect();
-    var grabDX = e.clientX - rect0.left, grabDY = e.clientY - rect0.top;
+    var startX = e.clientX, startY = e.clientY, dragging = false;
+    function colAt(x, y) {
+      var el = document.elementFromPoint(x, y);
+      return el && el.closest ? el.closest('.bcol') : null;
+    }
     function move(ev) {
-      if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 7) {
+      var dx = ev.clientX - startX, dy = ev.clientY - startY;
+      if (!dragging && Math.hypot(dx, dy) > 7) {
         dragging = true;
-        ghost = card.cloneNode(true);
-        ghost.className += ' drag-ghost';
-        ghost.style.width = card.offsetWidth + 'px';
-        ghost.style.margin = '0';
-        document.body.appendChild(ghost);
-        card.style.opacity = '.35';
+        card.classList.add('dragging');
+        card.style.pointerEvents = 'none'; /* elementFromPoint sees through to the column */
       }
-      if (dragging && ghost) {
-        ghost.style.left = (ev.clientX - grabDX) + 'px';
-        ghost.style.top = (ev.clientY - grabDY) + 'px';
+      if (dragging) {
+        card.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
         $('screen').querySelectorAll('.bcol').forEach(function (c) { c.classList.remove('dragover'); });
-        var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
-        var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;
+        var col = colAt(ev.clientX, ev.clientY);
         if (col) col.classList.add('dragover');
       }
     }
-    function up(ev) {
+    function cleanup() {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
-      if (ghost) ghost.remove();
-      card.style.opacity = '';
+      document.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
+      card.classList.remove('dragging');
+      card.style.transform = '';
+      card.style.pointerEvents = '';
       $('screen').querySelectorAll('.bcol').forEach(function (c) { c.classList.remove('dragover'); });
-      if (dragging) card._dragged = true;
-      if (!dragging) return;
-      var colEl = document.elementFromPoint(ev.clientX, ev.clientY);
-      var col = colEl && colEl.closest ? colEl.closest('.bcol') : null;
+    }
+    function cancel() {
+      var was = dragging;
+      cleanup();
+      if (was) { card._dragged = true; renderBoard(); }
+    }
+    function up(ev) {
+      var col = dragging ? colAt(ev.clientX, ev.clientY) : null;
+      var was = dragging;
+      cleanup();
+      if (!was) return;
+      card._dragged = true;
       if (!col) { renderBoard(); return; }
       var target = col.getAttribute('data-col');
       var cur = info.month ? 'done' : (info.status || null);
@@ -1491,6 +1502,8 @@ function attachBatchDrag(card, info) {
     }
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
   });
 }
 
