@@ -382,8 +382,12 @@ function driveGetMeta(fileId) {
   return driveJson('/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,modifiedTime,parents,shared,ownedByMe,owners(displayName,emailAddress),capabilities(canEdit)');
 }
 function driveUploadMultipart(metadata, contentText, existingId) {
+  /* Drive forbids the parents field in update (PATCH) requests — sending it
+     fails every update with HTTP 403. Strip it when updating an existing file. */
+  var meta = metadata;
+  if (existingId) { meta = Object.assign({}, metadata); delete meta.parents; }
   var boundary = 'ltweb' + Date.now().toString(36);
-  var head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(metadata) + '\r\n'
+  var head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n'
     + '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n';
   var tail = '\r\n--' + boundary + '--';
   var body = new Blob([head, contentText, tail], { type: 'multipart/related; boundary=' + boundary });
