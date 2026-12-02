@@ -1350,7 +1350,7 @@ function renderBoard() {
           + '<div class="pname">' + esc(b.projectName) + '</div>'
           + '<div class="pmeta">' + esc(b.siteName) + ' · ' + esc(b.roomName) + '</div>'
           + '<div class="pmeta">' + md + '：+' + b.count + esc(t('webUnitTai')) + '</div>'
-          + (b.rackRange ? '<div class="pmeta">' + esc(b.rackRange) + '</div>' : '')
+          + (b.rackRange ? '<button type="button" class="pmeta set-line" data-brackbtn="' + esc(key) + '">' + esc(b.rackRange) + '</button>' : '')
           + '<div class="pdetails">'
           + b.models.map(function (mm) { return '<div class="pmeta">' + mm.u + 'U ' + esc(mm.model) + ' ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
           + '</div>'
@@ -1419,6 +1419,18 @@ function renderBoard() {
       var names = c.rackNames || [], lines = [];
       for (var i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join('，'));
       showInfoPop(btn, c.roomName + ' · ' + names.length + ' 柜', lines);
+    });
+  });
+  var batchByKey = {};
+  batches.forEach(function (b) { batchByKey[b.projectId + '|' + b.roomId + '|' + b.date] = b; });
+  $('screen').querySelectorAll('[data-brackbtn]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var b = batchByKey[btn.getAttribute('data-brackbtn')];
+      if (!b) return;
+      var names = b.rackNames || [], lines = [];
+      for (var i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join('，'));
+      showInfoPop(btn, b.roomName + ' · ' + names.length + ' 柜', lines);
     });
   });
   $('screen').querySelectorAll('[data-dots]').forEach(function (btn) {

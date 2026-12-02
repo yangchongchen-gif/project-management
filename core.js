@@ -927,6 +927,7 @@
         siteName: site ? site.name : '', roomId: room.id, roomName: room.name,
         date: date, month: date.slice(0, 7), count: recs.length, records: recs,
         rackRange: rackNames.length ? (normalizeRackName(rackNames[0]) + '—' + normalizeRackName(rackNames[rackNames.length - 1])) : '',
+        rackNames: rackNames,
         models: models,
         roomSets: room.sets || [], status: (room.batchStatus && room.batchStatus[date]) || 'backlog', installer: (room.batchInstaller && room.batchInstaller[date]) || '', settledAt: (room.settledAt && room.settledAt[date.slice(0, 7)]) || '', teamNote: (room.batchTeamNote && room.batchTeamNote[date]) || ''
       };
