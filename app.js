@@ -818,6 +818,8 @@ function pushSplit() {
   }).catch(function (err) {
     if (err && err.reauth) { setSyncStatus('reauth-needed'); toast(t('driveReauthToast'), true); return; }
     setSyncStatus('offline-pending');
+    console.error('sync push failed:', err);
+    toast(t('driveStatusOffline') + ': ' + String((err && err.message) || err).slice(0, 140), true);
     var delay = C.nextRetryDelay(S.retryAttempt++);
     if (S.retryTimer) clearTimeout(S.retryTimer);
     S.retryTimer = setTimeout(pushNow, delay);
@@ -848,6 +850,8 @@ function pushNow() {
   }).catch(function (err) {
     if (err && err.reauth) { setSyncStatus('reauth-needed'); toast(t('driveReauthToast'), true); return; }
     setSyncStatus('offline-pending');
+    console.error('sync push failed:', err);
+    toast(t('driveStatusOffline') + ': ' + String((err && err.message) || err).slice(0, 140), true);
     var delay = C.nextRetryDelay(S.retryAttempt++);
     if (S.retryTimer) clearTimeout(S.retryTimer);
     S.retryTimer = setTimeout(pushNow, delay);
