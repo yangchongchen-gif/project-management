@@ -3122,7 +3122,7 @@ function renderPortQuery() {
   var crumbs = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('pqTitle')) + '</b></div>';
   var html = crumbs;
   if (pq.stage === 'site') {
-    html += '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="pqBackProject">' + esc(t('back')) + '</button><h3 style="margin:0">' + esc(t('pqPickSite')) + '</h3></div><div class="pq-pick-grid">'
+    html += '<div class="toolbar taskbar"><h3 style="margin:0">' + esc(t('pqPickSite')) + '</h3></div><div class="pq-pick-grid">'
       + d.sites.map(function (site) {
         var n = d.rooms.filter(function (r) { return r.siteId === site.id; }).length;
         return '<div class="card" data-pqsite="' + esc(site.id) + '"><div class="ttl">' + esc(site.name) + '</div><div class="meta">' + esc(t('elevSiteRoomCount', { n: n })) + '</div>'
@@ -3130,7 +3130,7 @@ function renderPortQuery() {
       }).join('') + '</div>';
   } else if (pq.stage === 'room') {
     var site = C.siteById(d, pq.siteId);
-    html += '<div class="toolbar"><button type="button" class="btn ghost sm" id="pqBackSite">' + esc(t('back')) + '</button><h3 style="margin:0">' + esc(t('pqPickRoom')) + (site ? ' · ' + esc(site.name) : '') + '</h3></div>'
+    html += '<div class="toolbar"><h3 style="margin:0">' + esc(t('pqPickRoom')) + (site ? ' · ' + esc(site.name) : '') + '</h3></div>'
       + '<div class="pq-pick-grid">'
       + '<div class="card" data-pqroom="__all__"><div class="ttl">' + esc(t('settleFilterAll')) + '</div><div class="meta">' + esc(t('pqCount', { n: d.rooms.filter(function (r) { return r.siteId === pq.siteId; }).reduce(function (a, r) { return a + r.racks.reduce(function (x, rk) { return x + rk.devices.length; }, 0); }, 0) })) + '</div>'
       + '<div class="toolbar" style="margin-bottom:0"><button type="button" class="btn sm" data-pqroomgo="__all__">' + esc(t('webEnterRoom')) + '</button></div></div>'
@@ -3152,11 +3152,12 @@ function renderPortQuery() {
     rawRows.forEach(function (r) { roomScope[r.room.id] = r.room; });
     Object.keys(roomScope).forEach(function (rid) { C.deviceOptions(roomScope[rid]).forEach(function (o) { if (devVals.indexOf(o.label) < 0) devVals.push(o.label); }); });
     var valOpts = (f.mode === 'device' ? devVals : rackVals).map(function (v) { return '<option value="' + esc(v) + '"' + (f.value === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
-    html += '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="pqBackRoom">' + esc(t('back')) + '</button>'
+    html += '<div class="toolbar taskbar">'
       + '<input type="text" id="pqSearch" placeholder="' + esc(t('webSearchPortsPh')) + '" value="' + esc(pq.q || '') + '" style="flex:1;min-width:140px">'
       + '<label class="small"><input type="checkbox" id="pqAutoNum"' + (pq.autoNum ? ' checked' : '') + '> ' + esc(t('webAutoNum')) + '</label>'
       + '<span class="small">' + esc(t('pqCount', { n: rows.length })) + '</span>'
-      + '<button type="button" class="btn" id="pqPrintBtn">' + esc(t('pqPrintPreviewBtn')) + '</button></div>'
+      + '<button type="button" class="btn" id="pqPrintBtn">' + esc(t('pqPrintPreviewBtn')) + '</button>'
+      + '<button type="button" class="btn" id="pqLabelBtn">' + esc(t('webExportLabelDoc')) + '</button></div>'
       + '<div class="toolbar taskbar2">'
       + '<select class="inp" id="pqFMode"><option value="rack"' + (f.mode !== 'device' ? ' selected' : '') + '>' + esc(t('webFilterRackPos')) + '</option><option value="device"' + (f.mode === 'device' ? ' selected' : '') + '>' + esc(t('webFilterDeviceName')) + '</option></select>'
       + '<select class="inp" id="pqFValue"><option value="">' + esc(t('settleFilterAll')) + '</option>' + valOpts + '</select>'
@@ -3169,7 +3170,6 @@ function renderPortQuery() {
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
   if (pq.stage === 'site') {
-    var pqBp = $('pqBackProject'); if (pqBp) pqBp.addEventListener('click', renderProject);
     $('screen').querySelectorAll('[data-pqsite]').forEach(function (card) {
       card.addEventListener('click', function (e) { if (!e.target.closest('button')) { pq.siteId = card.getAttribute('data-pqsite'); pq.stage = 'room'; renderPortQuery(); } });
       card.addEventListener('dblclick', function () { pq.siteId = card.getAttribute('data-pqsite'); pq.stage = 'room'; renderPortQuery(); });
@@ -3178,7 +3178,6 @@ function renderPortQuery() {
       b.addEventListener('click', function () { pq.siteId = b.getAttribute('data-pqsitego'); pq.stage = 'room'; renderPortQuery(); });
     });
   } else if (pq.stage === 'room') {
-    $('pqBackSite').addEventListener('click', function () { pq.stage = 'site'; renderPortQuery(); });
     function goRoom(v) { pq.roomId = v === '__all__' ? null : v; pq.stage = 'table'; renderPortQuery(); }
     $('screen').querySelectorAll('[data-pqroom]').forEach(function (card) {
       card.addEventListener('click', function (e) { if (!e.target.closest('button')) goRoom(card.getAttribute('data-pqroom')); });
@@ -3188,7 +3187,6 @@ function renderPortQuery() {
       b.addEventListener('click', function () { goRoom(b.getAttribute('data-pqroomgo')); });
     });
   } else {
-    $('pqBackRoom').addEventListener('click', function () { pq.stage = 'room'; renderPortQuery(); });
     var search = $('pqSearch');
     search.addEventListener('input', function () {
       pq.q = this.value;
@@ -3212,6 +3210,7 @@ function renderPortQuery() {
     search.setSelectionRange(search.value.length, search.value.length);
     bindPqCells($('pqTableWrap'));
     $('pqPrintBtn').addEventListener('click', function () { openPqPreview(pqRecords()); });
+    $('pqLabelBtn').addEventListener('click', exportLabelDoc);
   }
 }
 function bindPqCells(scope) {
@@ -3315,6 +3314,20 @@ var PQ_PAPERS = [
   { id: 'A4L', css: 'A4 landscape', w: '297mm', dim: [297, 210], label: 'A4 · Landscape' },
   { id: 'LetterP', css: 'Letter portrait', w: '216mm', dim: [216, 279], label: 'Letter · Portrait' }
 ];
+/* 导出标签文档：当前查询结果 → aoc / bmc / power cord label 三张表（用户的标签格式） */
+function exportLabelDoc() {
+  var rows = pqRecords();
+  if (!rows.length) { toast(t('pqEmpty'), true); return; }
+  var ex = C.buildLabelExports(rows);
+  ensureXLSX().then(function () {
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ex.aoc), 'aoc');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ex.bmc), 'bmc');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ex.power), 'power cord label');
+    XLSX.writeFile(wb, C.datedName('labels.xlsx'));
+    toast(t('elevExcelSaved'));
+  }).catch(libFail);
+}
 function openPqPreview(rows) {
   if (!rows.length) { toast(t('pqEmpty'), true); return; }
   var pv = { rows: rows, rpp: 40, paper: PQ_PAPERS[0], autoNum: !!(S.pq && S.pq.autoNum) };
@@ -3461,7 +3474,7 @@ function renderSummary() {
     }).join('') + '</select>';
   }
   var html = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('webSummary')) + '</b></div>'
-    + '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="sumBack">' + esc(t('back')) + '</button>'
+    + '<div class="toolbar taskbar">'
     + '<label class="small">' + esc(t('elevFldRoom')) + '</label>' + sel('sumRoom', f.roomId, [{ v: '', l: t('settleFilterAll') }].concat(d.rooms.map(function (r) { return { v: r.id, l: r.name }; })))
     + '<label class="small">' + esc(t('elevFldModel')) + '</label>' + sel('sumModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.sort().map(function (m) { return { v: m, l: m }; })))
     + '<label class="small">' + esc(t('webSetSizeFilter')) + '</label>' + sel('sumSet', f.setSize, [{ v: 0, l: t('webAllSizes') }].concat(sizes.map(function (s) { return { v: s, l: s + 'RS' }; })))
@@ -3480,7 +3493,6 @@ function renderSummary() {
     }).join('') + '</tbody></table></div>';
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
-  var sumBk = $('sumBack'); if (sumBk) sumBk.addEventListener('click', renderProject);
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(this); renderSummary(); }); }
   bind('sumRoom', function (el) { f.roomId = el.value; });
   bind('sumModel', function (el) { f.model = el.value; });
@@ -3549,7 +3561,7 @@ function renderSettle() {
     + '<p class="hint">' + esc(t('settleHint')) + '</p>'
     + (team ? '' : settleStampLine(d, f))
     + periodHtml
-    + '<div class="toolbar taskbar"><button type="button" class="btn ghost sm" id="stBack">' + esc(t('back')) + '</button>'
+    + '<div class="toolbar taskbar">'
     + '<label class="small">' + esc(t('settleKindLabel')) + '</label>' + sel('stKind', f.kind, [{ v: '', l: t('settleFilterAll') }, { v: 'server', l: t('settleServer') }, { v: 'switch', l: t('settleSwitch') }, { v: 'bmc', l: t('settleBmc') }])
     + '<label class="small">' + esc(t('settleUSizeLabel')) + '</label>' + sel('stU', f.u, [{ v: '', l: t('settleFilterAll') }].concat(us.map(function (u) { return { v: u, l: u + 'U' }; })))
     + '<label class="small">' + esc(t('settleModelLabel')) + '</label>' + sel('stModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.map(function (m) { return { v: m, l: m }; })))
@@ -3566,7 +3578,6 @@ function renderSettle() {
     + '</tbody></table></div>';
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
-  var stBk = $('stBack'); if (stBk) stBk.addEventListener('click', renderProject);
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(this); renderSettle(); }); }
   bind('stKind', function (el) { f.kind = el.value; });
   bind('stU', function (el) { f.u = el.value; });

@@ -1340,6 +1340,59 @@
   }
 
 
+  /* Label-document export (AOC / BMC / power cord), replicating the user's
+     Excel label sheets: six BarTender fields + raw columns, values computed
+     from the device endpoint strings. records: [{room, rack, dev}] in the
+     order they should appear (port-query order). */
+  function buildLabelExports(records) {
+    var head = ['Label A', 'A-End', 'Label B', 'B-end', 'model', 'xyz', '', 'Tor Loc', 'Tor RU', 'Tor Port', 'Ser Loc', 'RU', 'Port', 'Cable #', '', '', '', '', '', '', '', '', 'Group', 'Room', 'Server', 'Switch', 'Switch Rack', 'Switch RU', 'Port', 'Length'];
+    var aoc = [head.slice()], bmc = [head.slice()];
+    var power = [['Label A', 'A-End', 'Label B', 'B-end', 'model', 'xyz', '', 'Server', 'RU', 'PSU', 'Rack', 'rPDU', 'Port', 'Cable #', 'Group', 'Room']];
+    var na = 0, nb = 0, nm = 0;
+    function num(v) { var n = parseInt(v, 10); return isNaN(n) ? '' : n; }
+    function portNum(p) { var m = /(\d+)/.exec(String(p || '')); return m ? parseInt(m[1], 10) : ''; }
+    function linkRow(dev, rack, room, group, field, tag, modelTag, cable) {
+      var tor = parseEndpointFull(dev[field]);
+      var model = modelTag + '-' + tor.rack + '-RU' + tor.ru;
+      var r = new Array(30).fill('');
+      r[0] = 'From: ' + tor.rack + ' - RU' + tor.ru + ' - P:' + portNum(tor.port);
+      r[1] = tor.rack;
+      r[2] = 'To: ' + rack.name + ' - RU' + dev.ru + ' : ' + tag;
+      r[3] = rack.name;
+      r[4] = model; r[5] = cable; r[6] = model;
+      r[7] = tor.rack; r[8] = num(tor.ru); r[9] = portNum(tor.port);
+      r[10] = rack.name; r[11] = dev.ru; r[12] = tag; r[13] = cable;
+      r[22] = group; r[23] = room.name; r[24] = rack.name; r[25] = tag;
+      r[26] = tor.rack; r[27] = num(tor.ru); r[28] = portNum(tor.port);
+      return r;
+    }
+    (records || []).forEach(function (rec) {
+      var dev = rec.dev, rack = rec.rack, room = rec.room;
+      var st = room ? setOfRack(room, rack.name) : null;
+      var group = st ? (st.label || (st.size + 'RS')) : '';
+      if (dev.eth0) { na++; aoc.push(linkRow(dev, rack, room, group, 'eth0', 'Eth0', 'AOC', 'a' + na)); }
+      if (dev.eth1) { nb++; aoc.push(linkRow(dev, rack, room, group, 'eth1', 'Eth1', 'AOC', 'b' + nb)); }
+      if (dev.bmc) { nm++; bmc.push(linkRow(dev, rack, room, group, 'bmc', 'BMC', 'BMC', 'bmc' + nm)); }
+      devPsuFields(dev).forEach(function (f) {
+        var raw = dev[f];
+        if (!raw) return;
+        var p = psuParse(raw);
+        if (!p.feedRack && !p.port && !p.rpdu) return;
+        var idx = parseInt(f.slice(3), 10);
+        var labelA = 'RPDU' + p.rpdu + '-P' + p.port + '-RU' + dev.ru + '-PSU' + idx;
+        var r = new Array(16).fill('');
+        r[0] = labelA; r[1] = 'RU' + dev.ru; r[2] = labelA; r[3] = p.feedRack;
+        r[4] = 'POWER-' + rack.name + '-RU' + dev.ru;
+        r[5] = String(p.rpdu) === '1' ? 'A' : 'B';
+        r[7] = rack.name; r[8] = dev.ru; r[9] = 'PSU' + idx;
+        r[10] = p.feedRack; r[11] = num(p.rpdu); r[12] = num(p.port);
+        r[14] = group; r[15] = room.name;
+        power.push(r);
+      });
+    });
+    return { aoc: aoc, bmc: bmc, power: power };
+  }
+
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
     DRIVE_FOLDER_NAME: DRIVE_FOLDER_NAME, DRIVE_FILE_NAME: DRIVE_FILE_NAME, SYNC_STATUS: SYNC_STATUS,
@@ -1366,7 +1419,7 @@
     racksWithDevice: racksWithDevice, aocLinkCount: aocLinkCount, xyzLabels: xyzLabels,
     pqFilterRecords: pqFilterRecords, pqPaginate: pqPaginate, pqPagePad: pqPagePad, pqSolveFit: pqSolveFit,
     parseFilenameDate: parseFilenameDate, deviceMonth: deviceMonth, roomFallbackMonth: roomFallbackMonth,
-    roomBatches: roomBatches, monthCards: monthCards, stampBatchDone: stampBatchDone,
+    roomBatches: roomBatches, monthCards: monthCards, stampBatchDone: stampBatchDone, buildLabelExports: buildLabelExports,
     SPLIT_ROOT_NAME: SPLIT_ROOT_NAME, SPLIT_VERSION: SPLIT_VERSION, sanitizeSplitName: sanitizeSplitName,
     roomSummary: roomSummary, splitStore: splitStore, mergeSplitFiles: mergeSplitFiles, stampSettledRooms: stampSettledRooms,
     periodStart: periodStart, periodWindow: periodWindow, recentPeriods: recentPeriods, filterDoneInPeriod: filterDoneInPeriod, rowInstaller: rowInstaller, teamGroups: teamGroups, mondayOf: mondayOf, addDays: addDays, teamNoteFor: teamNoteFor, annotateTeamBatches: annotateTeamBatches, roomSetLines: roomSetLines, teamReport: teamReport, teamReportFileName: teamReportFileName,
