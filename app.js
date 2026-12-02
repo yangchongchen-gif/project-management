@@ -14,7 +14,7 @@ var WEB_APP_VERSION = '2.0.0-split-v3181';
 var WEB_GOOGLE_CLIENT_ID = '415609395129-a66nrfs5eqfnk9ckkcdvv1d9ulbc5buq.apps.googleusercontent.com';
 
 var C = window.LTCore;
-var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
+var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive openid email';
 var LS_STORE = 'labelTool.projects.v1';            // same key as desktop
 var LS_BACKUPS = 'labelTool.projects.backups.v1';  // same key as desktop
 var LS_LANG = 'labelTool.lang';                    // same key as desktop
@@ -220,7 +220,7 @@ function setSyncStatus(st) {
    screen pre-login) — there is no standalone header selector anymore. */
 var RAIL_ACTIVE = { board: 'railBoard', project: 'railProject', room: 'railProject', pq: 'railPq', summary: 'railSummary', settle: 'railSettle' };
 function applyRailLabels() {
-  var map = { railBoard: 'boardTitle', railProject: 'webProjectOverview', railPq: 'webPortQuery', railSummary: 'webSummary', railSettle: 'webSettle', railSettings: 'webSettings' };
+  var map = { railBoard: 'boardTitle', railProject: 'webProjectOverview', railPq: 'webPortQuery', railSummary: 'webSummary', railSettle: 'webSettle', railSignOut: 'webSignOut', railSettings: 'webSettings' };
   Object.keys(map).forEach(function (id) {
     var b = $(id); if (!b) return;
     var s = t(map[id]);
@@ -251,6 +251,7 @@ function syncRail() {
   ['railBoard', 'railProject', 'railPq', 'railSummary', 'railSettle'].forEach(function (id) {
     var b = $(id); if (b) b.classList.toggle('active', RAIL_ACTIVE[n] === id);
   });
+  var rso = $('railSignOut'); if (rso) rso.hidden = !!S.localMode;
   applyRailLabels();
   updateRailSync();
 }
@@ -302,6 +303,7 @@ function wireRail() {
   on('railSummary', railGoSummary);
   on('railSettle', railGoSettle);
   on('railSync', railSyncClick);
+  on('railSignOut', signOut);
   on('railSettings', openSettingsPanel);
 }
 
