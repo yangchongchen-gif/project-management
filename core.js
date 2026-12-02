@@ -957,9 +957,11 @@
         var hit = (st.members || []).some(function (mn) { return recRacks[mn]; });
         if (!hit) return;
         var size = st.size || (st.members || []).length;
-        bySize[size] = (bySize[size] || 0) + 1;
+        if (!bySize[size]) bySize[size] = { count: 0, groups: [] };
+        bySize[size].count++;
+        bySize[size].groups.push((st.members || []).slice());
       });
-      c.setLines = Object.keys(bySize).map(function (k) { return { size: +k, count: bySize[k] }; })
+      c.setLines = Object.keys(bySize).map(function (k) { return { size: +k, count: bySize[k].count, groups: bySize[k].groups }; })
         .sort(function (a, b) { return a.size - b.size; });
       c.modelList = Object.keys(c.models).map(function (k) { return c.models[k]; })
         .sort(function (a, b) { return a.u - b.u || (a.model < b.model ? -1 : 1); });

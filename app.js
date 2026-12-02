@@ -1081,6 +1081,32 @@ function enterRoomPq(pid, roomId) {
   renderPortQuery();
 }
 function closeCardMenu() { var m = $('cardMenu'); if (m) m.remove(); }
+function closeSetPop() { var m = $('setPop'); if (m) m.remove(); }
+function rackRuns(members) {
+  var ms = (members || []).map(function (m) { var mm = String(m).match(/^([A-Za-z]+)(\d+)$/); return mm ? { p: mm[1], n: parseInt(mm[2], 10), raw: String(m) } : { p: String(m), n: -1, raw: String(m) }; });
+  ms.sort(function (a, b) { return a.p < b.p ? -1 : a.p > b.p ? 1 : a.n - b.n; });
+  var runs = [], cur = null;
+  ms.forEach(function (m) {
+    if (cur && m.n >= 0 && cur.p === m.p && m.n === cur.last + 1) { cur.last = m.n; cur.end = m.raw; }
+    else { cur = { p: m.p, last: m.n, start: m.raw, end: m.raw }; runs.push(cur); }
+  });
+  return runs.map(function (r) { return r.start === r.end ? r.start : r.start + '-' + r.end; }).join('、');
+}
+function showInfoPop(anchor, title, lines) {
+  closeSetPop(); closeCardMenu();
+  var pop = document.createElement('div');
+  pop.className = 'set-pop'; pop.id = 'setPop';
+  pop.innerHTML = '<div class="sp-title">' + esc(title) + '</div>' + lines.map(function (ln) { return '<div class="sp-line">' + esc(ln) + '</div>'; }).join('');
+  document.body.appendChild(pop);
+  var r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+  setTimeout(function () {
+    document.addEventListener('pointerdown', function h(ev) {
+      if (!pop.contains(ev.target)) { closeSetPop(); document.removeEventListener('pointerdown', h); }
+    });
+  }, 0);
+}
 function openDotsMenu(anchor, items) {
   closeCardMenu();
   var menu = document.createElement('div');
@@ -1284,8 +1310,8 @@ function renderBoard() {
           + (c.settledAt ? esc(t('webSettled')) + ' ' + esc(fmtSettled(c.settledAt)) : esc(t('webUnsettled'))) + '</div>'
           + '<div class="pdetails">'
           + c.modelList.map(function (mm) { return '<div class="pmeta dark">' + esc(mm.model) + ' ' + mm.u + 'U ' + mm.count + esc(t('webUnitTai')) + '</div>'; }).join('')
-          + (c.setLines || []).map(function (sl) { return '<div class="pmeta">RS' + sl.size + ' - ' + sl.count + ' set</div>'; }).join('')
-          + (c.rackRange ? '<div class="pmeta">' + esc(c.rackRange) + '</div>' : '')
+          + (c.setLines || []).map(function (sl) { return '<button type="button" class="pmeta set-line" data-setbtn="' + esc(key) + '|' + sl.size + '">RS' + sl.size + ' - ' + sl.count + ' set</button>'; }).join('')
+          + (c.rackRange ? '<button type="button" class="pmeta set-line" data-rackbtn="' + esc(key) + '">' + esc(c.rackRange) + '</button>' : '')
           + '</div>'
           + '<div class="pmeta">' + c.count + esc(t('webUnitTai')) + '</div>'
           + '</article>';
@@ -1349,6 +1375,28 @@ function renderBoard() {
       enterRoom(info.projectId, info.roomId);
     });
     attachBatchDrag(card, info);
+  });
+  var monthByKey = {};
+  doneCards.forEach(function (c) { monthByKey[c.projectId + '|' + c.roomId + '|' + c.month] = c; });
+  $('screen').querySelectorAll('[data-setbtn]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var parts = btn.getAttribute('data-setbtn').split('|');
+      var c = monthByKey[parts.slice(0, 3).join('|')];
+      var sl = c && (c.setLines || []).filter(function (x) { return x.size === +parts[3]; })[0];
+      if (!sl) return;
+      showInfoPop(btn, 'RS' + sl.size, (sl.groups || []).map(function (g) { return rackRuns(g); }));
+    });
+  });
+  $('screen').querySelectorAll('[data-rackbtn]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var c = monthByKey[btn.getAttribute('data-rackbtn')];
+      if (!c) return;
+      var names = c.rackNames || [], lines = [];
+      for (var i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join('，'));
+      showInfoPop(btn, c.roomName + ' · ' + names.length + ' 柜', lines);
+    });
   });
   $('screen').querySelectorAll('[data-dots]').forEach(function (btn) {
     btn.addEventListener('click', function (e) {
