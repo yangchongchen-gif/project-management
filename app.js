@@ -1713,8 +1713,7 @@ function renderProject() {
   if (!p || !d) { renderBoard(); return; }
   C.ensureSites(d);
   var sum = C.projectSummary(d);
-  var html = '<div class="toolbar" style="margin:0 0 2px"><button type="button" class="btn ghost sm" id="pjBack">' + esc(t('back')) + '</button></div>'
-    + '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › <b>' + esc(p.name) + '</b></div>'
+  var html = '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › <b>' + esc(p.name) + '</b></div>'
     + '<div class="toolbar"><h2 style="margin:0">' + esc(p.name) + '</h2>'
     + '<button type="button" class="btn ghost sm" id="pjDots" aria-label="···">···</button></div>'
     + '<div class="stat-cards">'
@@ -1742,7 +1741,6 @@ function renderProject() {
   });
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="board"]').addEventListener('click', renderBoard);
-  var pjBk = $('pjBack'); if (pjBk) pjBk.addEventListener('click', renderBoard);
   function pjAddSiteFlow() {
     textPromptModal(t('elevAddSiteTitle'), t('elevSiteNameLabel'), '', function (name) {
       if (!name) return;
@@ -1934,8 +1932,7 @@ function renderRoom(roomId) {
   var groups = C.conflictGroups(d).filter(function (g) { return g.some(function (e) { return e.rec.room.id === room.id; }); });
   var cc = groups.length;
   var site = C.siteById(d, room.siteId);
-  var html = '<div class="toolbar" style="margin:0 0 2px"><button type="button" class="btn ghost sm" id="rmBack">' + esc(t('back')) + '</button></div>'
-    + '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › '
+  var html = '<div class="crumbs"><span data-nav="board" style="cursor:pointer">' + esc(t('boardTitle')) + '</span> › '
     + '<span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(room.name) + '</b></div>'
     + '<div class="toolbar"><h2 style="margin:0">' + esc(room.name) + '</h2>'
     + (site ? '<span class="small">' + esc(site.name) + '</span>' : '') + '<div class="spacer"></div>'
@@ -1984,7 +1981,6 @@ function renderRoom(roomId) {
   $('screen').innerHTML = html;
 
   $('screen').querySelector('[data-nav="board"]').addEventListener('click', renderBoard);
-  var pjBk = $('pjBack'); if (pjBk) pjBk.addEventListener('click', renderBoard);
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
   var cn = $('conflictN');
   if (cn) cn.addEventListener('click', function () { openCombinedConflictTable(room); });
