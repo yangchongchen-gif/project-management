@@ -2141,6 +2141,25 @@ function elevBlocksHtml(room, names, unit) {
     return cols;
   }).join('');
 }
+/* 电源端口写进立面图设备块内部右侧（红字），格式与桌面版一致：
+   psu1 →「PSU0 | A-P33」、psu2 →「PSU1 | B-P33」（编号从 0 起；
+   RPDU1 = A 路、其余 = B 路，与电源标签的 xyz 规则一致）。
+   块矮于 30px 时两路挤成一行小字，避免被块的 overflow 裁掉。 */
+function elevPsuInHtml(dev, hh) {
+  var tags = [];
+  C.devPsuFields(dev).forEach(function (f) {
+    if (!dev[f]) return;
+    var p = C.psuParse(dev[f]);
+    if (!p.rpdu && !p.port) return;
+    var letter = p.rpdu ? (p.rpdu === '1' ? 'A' : 'B') : '';
+    var pos = letter ? (p.port ? letter + '-P' + p.port : letter) : (p.port ? 'P' + p.port : '');
+    if (pos) tags.push(C.psuFieldName(f) + ' | ' + pos);
+  });
+  if (!tags.length) return '';
+  var oneLine = hh < 30;
+  return '<span class="psu-in"' + (oneLine ? ' style="font-size:9px"' : '') + (dev.doneAt ? ' data-done="1"' : '')
+    + '>' + tags.map(function (x) { return esc(x); }).join(oneLine ? ' · ' : '<br>') + '</span>';
+}
 function elevRackHtml(room, rack, unit) {
   var d = data();
   var segs = C.segments(room, rack).map(function (sg) {
@@ -2151,9 +2170,10 @@ function elevRackHtml(room, rack, unit) {
     var dev = sg.dev;
     var top = dev.ru + dev.u - 1;
     var hh = Math.max(16, dev.u * unit);
-    return '<div class="seg dev' + (C.isNew(d, dev) ? ' new' : '') + (dev.doneAt ? ' done' : '') + '" data-devid="' + esc(dev.id) + '" title="' + esc(tooltipText(room, rack, dev)) + '" style="height:' + hh + 'px">'
+    var psuIn = elevPsuInHtml(dev, hh);
+    return '<div class="seg dev' + (C.isNew(d, dev) ? ' new' : '') + (dev.doneAt ? ' done' : '') + '" data-devid="' + esc(dev.id) + '" title="' + esc(tooltipText(room, rack, dev)) + '" style="height:' + hh + 'px' + (psuIn ? ';padding-right:' + (dev.doneAt ? 102 : 88) + 'px' : '') + '">'
       + (dev.doneAt ? '<span class="donebadge">✓</span>' : '')
-      + '<span class="m">' + esc(dev.model) + '</span><span class="r">RU' + dev.ru + '–' + top + ' · ' + dev.u + 'U</span></div>';
+      + '<span class="m">' + esc(dev.model) + '</span><span class="r">RU' + dev.ru + '–' + top + ' · ' + dev.u + 'U</span>' + psuIn + '</div>';
   }).join('');
   return '<div class="rackcol"><div class="rc-head">' + esc(rack.name)
     + '<span class="small"><button type="button" class="btn ghost sm" data-fwmodify="' + esc(rack.name) + '">' + esc(t('webModifyRack')) + '</button> '
