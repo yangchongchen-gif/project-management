@@ -1161,32 +1161,64 @@ function showInfoPop(anchor, title, lines) {
 }
 /* Rack-list popover: each rack name is a chip; a rack whose devices are ALL
    completed gets a green frame （绿框 = 整柜已完成）. */
-function rackDoneSet(projectId, roomId) {
+function rackPopData(projectId, roomId) {
   var p = S.store.projects.filter(function (x) { return x.id === projectId; })[0];
   var room = p && C.roomById(p.data, roomId);
-  var done = {};
+  var done = {}, rus = {};
   if (room) room.racks.forEach(function (rk) {
     if (rk.devices.length && rk.devices.every(function (dv) { return !!dv.doneAt; })) done[rk.name] = true;
+    rus[rk.name] = rk.devices.slice().sort(function (a, b) { return a.ru - b.ru; }).map(function (dv) {
+      return dv.u > 1 ? dv.ru + '–' + (dv.ru + dv.u - 1) : String(dv.ru);
+    }).join('，');
   });
-  return done;
+  return { done: done, rus: rus };
 }
 function rackChips(names, doneSet) {
   return names.map(function (n) { return '<span class="sp-rack' + (doneSet[n] ? ' done' : '') + '">' + esc(n) + '</span>'; }).join('，');
 }
+/* Rack popover with a + toggle: compact name list, or a detail view with each
+   rack's RU list (rack name black, RU line gray and smaller). */
 function showRackPop(anchor, title, projectId, roomId, nameGroups) {
-  var doneSet = rackDoneSet(projectId, roomId);
-  var anyDone = false;
-  var lines = nameGroups.map(function (names) {
-    var chips = [];
-    names.forEach(function (n) { if (doneSet[n]) anyDone = true; chips.push(n); });
-    var out = [];
-    for (var i = 0; i < chips.length; i += 8) out.push(rackChips(chips.slice(i, i + 8), doneSet));
-    return out;
-  });
-  var flat = [];
-  lines.forEach(function (ls) { ls.forEach(function (l) { flat.push(l); }); });
-  if (anyDone) flat.push('<span class="sp-legend">' + esc(t('webPopDoneLegend')) + '</span>');
-  showInfoPopHtml(anchor, title, flat);
+  var info = rackPopData(projectId, roomId);
+  var allNames = [];
+  nameGroups.forEach(function (g) { g.forEach(function (n) { allNames.push(n); }); });
+  var anyDone = allNames.some(function (n) { return info.done[n]; });
+  var legend = anyDone ? '<div class="sp-line"><span class="sp-legend">' + esc(t('webPopDoneLegend')) + '</span></div>' : '';
+  closeSetPop(); closeCardMenu();
+  var pop = document.createElement('div');
+  pop.className = 'set-pop'; pop.id = 'setPop';
+  var detail = false;
+  function bodyHtml() {
+    if (!detail) {
+      var lines = [];
+      nameGroups.forEach(function (names) {
+        for (var i = 0; i < names.length; i += 8) lines.push('<div class="sp-line">' + rackChips(names.slice(i, i + 8), info.done) + '</div>');
+      });
+      return lines.join('') + legend;
+    }
+    var cells = allNames.map(function (n) {
+      return '<div class="sp-cell"><span class="sp-rack' + (info.done[n] ? ' done' : '') + '">' + esc(n) + '</span><div class="sp-rus">RU: ' + esc(info.rus[n] || '—') + '</div></div>';
+    });
+    return '<div class="sp-detail">' + cells.join('') + '</div>' + legend;
+  }
+  function place() {
+    var r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+  }
+  function render() {
+    pop.classList.toggle('detail', detail);
+    pop.innerHTML = '<div class="sp-title">' + esc(title) + '</div><button type="button" class="sp-toggle">' + (detail ? '−' : '+') + '</button>' + bodyHtml();
+    pop.querySelector('.sp-toggle').addEventListener('click', function (e) { e.stopPropagation(); detail = !detail; render(); place(); });
+  }
+  render();
+  document.body.appendChild(pop);
+  place();
+  setTimeout(function () {
+    document.addEventListener('pointerdown', function h(ev) {
+      if (!pop.contains(ev.target)) { closeSetPop(); document.removeEventListener('pointerdown', h); }
+    });
+  }, 0);
 }
 function showInfoPopHtml(anchor, title, htmlLines) {
   closeSetPop(); closeCardMenu();
