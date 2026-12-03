@@ -627,6 +627,36 @@
          labels its segment "Group" (the real Port Map shape). A bare
          "Set Size" header with no group row still stays unbound, exactly
          like the desktop (see the parity test in tests/test-core.js). */
+  /* Format-library fingerprint of a sheet's two header rows (group row +
+     header row): entries "group|header" per column (raw cell values, no
+     merged-cell carry), trailing empty columns dropped, joined with '\n',
+     FNV-1a 64-bit over UTF-8. Identical algorithm to Rocky's Python
+     format library (~/workspace/format-library/fingerprint.py) so a format
+     saved in either place is recognized in both. Saved import mappings are
+     stored in data.maps under 'fp:' + this fingerprint. */
+  function mapFingerprint(headers, groupRow) {
+    var n = Math.max(headers ? headers.length : 0, groupRow ? groupRow.length : 0);
+    var entries = [];
+    for (var i = 0; i < n; i++) {
+      var g = groupRow && groupRow[i] != null ? String(groupRow[i]).trim() : '';
+      var h = headers && headers[i] != null ? String(headers[i]).trim() : '';
+      entries.push(g + '|' + h);
+    }
+    while (entries.length && entries[entries.length - 1] === '|') entries.pop();
+    var raw = entries.join('\n');
+    var bytes = [];
+    for (var j = 0; j < raw.length; j++) {
+      var cp = raw.codePointAt(j);
+      if (cp > 0xffff) j++;
+      if (cp < 0x80) bytes.push(cp);
+      else if (cp < 0x800) bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      else if (cp < 0x10000) bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      else bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    }
+    var hash = 0xcbf29ce484222325n, prime = 0x100000001b3n, mask = 0xffffffffffffffffn;
+    for (var k = 0; k < bytes.length; k++) { hash ^= BigInt(bytes[k]); hash = (hash * prime) & mask; }
+    return ('0000000000000000' + hash.toString(16)).slice(-16);
+  }
   function guessMap(headers, groupRow) {
     var pats = {
       rack: ['rack', '机柜', 'server loc', 'loc'], ru: ['server ru', 'start', '起始', 'ru'],
@@ -1412,7 +1442,7 @@
     parseSetSize: parseSetSize, setOfRack: setOfRack, recordSetHints: recordSetHints, detectRackSets: detectRackSets,
     summaryFrom: summaryFrom, settleKind: settleKind, settleRows: settleRows, settleSetSummary: settleSetSummary,
     composeEndpoint: composeEndpoint, composePsu: composePsu, emptyEpMap: emptyEpMap,
-    guessMap: guessMap, buildItems: buildItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
+    guessMap: guessMap, mapFingerprint: mapFingerprint, buildItems: buildItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
     EP_TYPES: EP_TYPES,
     normalizeRackName: normalizeRackName, rackKey: rackKey, rackNameEq: rackNameEq,
     compareRackNames: compareRackNames, rackInRange: rackInRange, parseRackRange: parseRackRange,

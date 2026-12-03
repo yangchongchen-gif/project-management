@@ -2732,7 +2732,10 @@ function wizRender() {
     W.aoa = aoa;
     var headers = (aoa[W.headerIdx] || []).map(function (v) { return String(v == null ? '' : v); });
     if (!W.map) {
-      var saved = d.maps && d.maps[W.sheetName];
+      W.fp = C.mapFingerprint(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
+      var savedFp = d.maps && d.maps['fp:' + W.fp];
+      var saved = savedFp || (d.maps && d.maps[W.sheetName]);
+      W.mapFromFp = !!savedFp;
       W.map = saved ? C.emptyEpMap(saved) : C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
       // ensure all slots exist
       var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
@@ -2767,6 +2770,7 @@ function wizRender() {
     }).join('');
     var box2 = openModal(modalHead(t('webWizTitle') + ' · ' + t('webWizMap'))
       + '<div class="frow"><label>' + esc(t('webWizHeaderRow')) + '</label><input type="number" id="wzHeader" min="1" value="' + (W.headerIdx + 1) + '"></div>'
+      + (W.mapFromFp ? '<p class="hint">✓ ' + esc(t('webMapRecognized')) + '</p>' : '')
       + prev + '<div style="columns:2;column-gap:22px">' + mapRows + '</div>'
       + '<div class="mfoot"><button type="button" class="btn ghost" id="wzBack">' + esc(t('back')) + '</button>'
       + '<button type="button" class="btn" id="wzNext2">' + esc(t('webWizNext')) + '</button></div>', true);
@@ -2977,6 +2981,7 @@ function wizApply(items, decisions) {
   var cleanMap = {};
   Object.keys(W.map).forEach(function (k) { cleanMap[k] = W.map[k] == null ? -1 : W.map[k]; });
   d.maps[W.sheetName] = cleanMap;
+  if (W.fp) d.maps['fp:' + W.fp] = cleanMap;
   saveStore();
   closeModal();
   toast(t('webDone2', { added: added, replaced: replaced, skipped: skipped }));
@@ -3064,7 +3069,8 @@ function openExtractModal() {
     var sheet = box.querySelector('#exSheet').value;
     var aoa = d.srcSheets[sheet];
     var h = detectHeaderIdx(aoa);
-    var map = (d.maps && d.maps[sheet]) ? C.emptyEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null);
+    var fpSaved = d.maps && d.maps['fp:' + C.mapFingerprint((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null)];
+    var map = fpSaved ? C.emptyEpMap(fpSaved) : ((d.maps && d.maps[sheet]) ? C.emptyEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null));
     var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
     Object.keys(full).forEach(function (k) { if (map[k] == null) map[k] = full[k]; });
     lastItems = C.buildItems(aoa, h + 1, map, '');
