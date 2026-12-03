@@ -722,23 +722,55 @@
     });
     return m;
   }
-  function buildItems(aoa, headerRow, map, teamName) {
+  function buildItems(aoa, headerRow, map, teamName, consts) {
     var m = map, items = [];
     aoa.slice(headerRow).forEach(function (row) {
       function cell(i) { return i >= 0 ? String(row[i] == null ? '' : row[i]).trim() : ''; }
-      var rackName = cell(m.rack), model = cell(m.model), ru = parseInt(cell(m.ru), 10);
+      /* base slots may carry a hand-typed fixed value （手写） instead of a column */
+      function get(slot) { return consts && consts[slot] ? consts[slot] : cell(m[slot]); }
+      var rackName = get('rack'), model = get('model'), ru = parseInt(get('ru'), 10);
       if (!rackName || !model || !(ru >= 1)) return;
-      var u = m.height >= 0 ? parseInt(cell(m.height), 10) : NaN;
+      var u = parseInt(get('height'), 10);
       var uSrc = null;
       if (u >= 1) uSrc = 'col'; else u = null;
       items.push({
-        rackName: rackName, model: model, ru: ru, u: u, uSrc: uSrc, setVal: cell(m.set),
-        roomVal: cell(m.room), team: (teamName || '').trim(), port: '',
+        rackName: rackName, model: model, ru: ru, u: u, uSrc: uSrc, setVal: get('set'),
+        roomVal: get('room'), team: (teamName || '').trim(), port: '',
         eth0: composeEndpoint(cell, m, 'eth0'), eth1: composeEndpoint(cell, m, 'eth1'), bmc: composeEndpoint(cell, m, 'bmc'),
         psu1: composePsu(cell, m, 'psu1'), psu2: composePsu(cell, m, 'psu2')
       });
     });
     return items;
+  }
+  /* Merge import items that describe the same device (same rack + RU) — rows
+     spread over several sheets (e.g. reverse-importing finished labels: AOC /
+     BMC / power sheets) or the two cable rows of one server in a single sheet.
+     Base fields: first non-empty wins. Port endpoints fill empty slots; a
+     different value for an already-filled eth/psu slot overflows into the
+     family's next slot (eth0->eth1, psu1->psu2). */
+  function mergeItems(items) {
+    var byKey = {}, out = [];
+    function fillEp(base, inc, slots) {
+      slots.forEach(function (s) {
+        var v = inc[s];
+        if (!v) return;
+        for (var i = 0; i < slots.length; i++) {
+          if (!base[slots[i]]) { base[slots[i]] = v; return; }
+          if (base[slots[i]] === v) return;
+        }
+      });
+    }
+    items.forEach(function (it) {
+      var k = rackKey(it.rackName) + '|' + it.ru;
+      var base = byKey[k];
+      if (!base) { byKey[k] = it; out.push(it); return; }
+      ['model', 'roomVal', 'setVal', 'team'].forEach(function (f) { if (!base[f] && it[f]) base[f] = it[f]; });
+      if (base.u == null && it.u != null) { base.u = it.u; base.uSrc = it.uSrc; }
+      fillEp(base, it, ['eth0', 'eth1']);
+      fillEp(base, it, ['bmc']);
+      fillEp(base, it, ['psu1', 'psu2']);
+    });
+    return out;
   }
   var DEV_HEADERS = ['Room', 'Rack Location', 'RU', 'U', 'Model', 'Eth0', 'Eth1', 'BMC', 'PSU1', 'PSU2', '添加日期', '完成日期', 'ID（勿改）'];
   function devSheetMap(aoa) {
@@ -1451,7 +1483,7 @@
     parseSetSize: parseSetSize, setOfRack: setOfRack, recordSetHints: recordSetHints, detectRackSets: detectRackSets,
     summaryFrom: summaryFrom, settleKind: settleKind, settleRows: settleRows, settleSetSummary: settleSetSummary,
     composeEndpoint: composeEndpoint, composePsu: composePsu, emptyEpMap: emptyEpMap, fullEpMap: fullEpMap,
-    guessMap: guessMap, mapFingerprint: mapFingerprint, buildItems: buildItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
+    guessMap: guessMap, mapFingerprint: mapFingerprint, buildItems: buildItems, mergeItems: mergeItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
     EP_TYPES: EP_TYPES,
     normalizeRackName: normalizeRackName, rackKey: rackKey, rackNameEq: rackNameEq,
     compareRackNames: compareRackNames, rackInRange: rackInRange, parseRackRange: parseRackRange,
