@@ -255,14 +255,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .set-pop { position: fixed; z-index: 80; background: var(--surface); border: 1.5px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 10px 14px; max-width: 340px; }
 .set-pop .sp-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
 .set-pop .sp-line { font-size: 13px; padding: 1px 0; word-break: break-all; }
-.set-pop .sp-rack { display: inline-block; border: 1.5px solid transparent; border-radius: 5px; padding: 0 3px; margin: 1px 0; }
+.set-pop .sp-rack { display: inline-block; border: 1.5px solid transparent; border-radius: 5px; padding: 0 3px; margin: 1px 3px 1px 0; }
 .set-pop .sp-rack.done { border-color: #2e9e5b; color: #1e7a44; font-weight: 600; }
 .set-pop .sp-legend { color: #1e7a44; font-size: 12px; }
 .set-pop .sp-title { padding-right: 28px; }
-.set-pop .sp-toggle { position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; border: 1.5px solid var(--accent); color: var(--accent); background: var(--surface); border-radius: 6px; font-size: 15px; line-height: 1; cursor: pointer; padding: 0; }
+.set-pop .sp-toggle { position: absolute; top: 4px; right: 10px; border: none; background: transparent; color: var(--text-2); font-size: 19px; font-weight: 600; line-height: 1; cursor: pointer; padding: 2px 4px; }
 .set-pop.detail { max-width: 560px; }
-.set-pop .sp-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; max-height: 48vh; overflow-y: auto; margin-top: 2px; }
-.set-pop .sp-cell { padding: 2px 0; border-bottom: 1px solid var(--border); }
+.set-pop .sp-detail { columns: 2; column-gap: 18px; max-height: 48vh; overflow-y: auto; margin-top: 2px; }
+.set-pop .sp-cell { padding: 2px 0; border-bottom: 1px solid var(--border); break-inside: avoid; }
 .set-pop .sp-cell .sp-rack { color: var(--text); font-weight: 600; margin: 0; padding: 0 3px; }
 .set-pop .sp-cell .sp-rack.done { border-color: #2e9e5b; color: var(--text); }
 .set-pop .sp-rus { font-size: 12px; color: var(--muted); margin-top: 1px; }

@@ -1173,13 +1173,25 @@ function rackPopData(projectId, roomId) {
   });
   return { done: done, rus: rus };
 }
+/* Rack order: single-letter rows first (A, B, C…), then two-letter (AA, AB…),
+   numbers ascending inside a row. */
+function rackNameCmp(a, b) {
+  var ma = String(a).match(/^([A-Za-z]+)(\d+)$/), mb = String(b).match(/^([A-Za-z]+)(\d+)$/);
+  if (ma && mb) {
+    if (ma[1].length !== mb[1].length) return ma[1].length - mb[1].length;
+    if (ma[1] !== mb[1]) return ma[1] < mb[1] ? -1 : 1;
+    return parseInt(ma[2], 10) - parseInt(mb[2], 10);
+  }
+  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+}
 function rackChips(names, doneSet) {
-  return names.map(function (n) { return '<span class="sp-rack' + (doneSet[n] ? ' done' : '') + '">' + esc(n) + '</span>'; }).join('，');
+  return names.map(function (n) { return '<span class="sp-rack' + (doneSet[n] ? ' done' : '') + '">' + esc(n) + '</span>'; }).join('');
 }
 /* Rack popover with a + toggle: compact name list, or a detail view with each
    rack's RU list (rack name black, RU line gray and smaller). */
 function showRackPop(anchor, title, projectId, roomId, nameGroups) {
   var info = rackPopData(projectId, roomId);
+  nameGroups = nameGroups.map(function (g) { return g.slice().sort(rackNameCmp); });
   var allNames = [];
   nameGroups.forEach(function (g) { g.forEach(function (n) { allNames.push(n); }); });
   var anyDone = allNames.some(function (n) { return info.done[n]; });
