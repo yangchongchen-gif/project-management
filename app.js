@@ -1168,7 +1168,7 @@ function rackPopData(projectId, roomId) {
   if (room) room.racks.forEach(function (rk) {
     if (rk.devices.length && rk.devices.every(function (dv) { return !!dv.doneAt; })) done[rk.name] = true;
     rus[rk.name] = rk.devices.slice().sort(function (a, b) { return a.ru - b.ru; }).map(function (dv) {
-      return dv.u > 1 ? dv.ru + '–' + (dv.ru + dv.u - 1) : String(dv.ru);
+      return String(dv.ru);
     }).join('，');
   });
   return { done: done, rus: rus };
