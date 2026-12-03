@@ -259,7 +259,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .set-pop .sp-rack.done { border-color: #2e9e5b; color: #1e7a44; font-weight: 600; }
 .set-pop .sp-legend { color: #1e7a44; font-size: 12px; }
 .set-pop .sp-title { padding-right: 28px; }
-.set-pop .sp-toggle { position: absolute; top: 4px; right: 10px; border: none; background: transparent; color: var(--text-2); font-size: 19px; font-weight: 600; line-height: 1; cursor: pointer; padding: 2px 4px; }
+.set-pop .sp-toggle { position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text-2); border-radius: 5px; font-size: 15px; font-weight: 600; line-height: 1; cursor: pointer; padding: 0; }
 .set-pop.detail { max-width: 560px; }
 .set-pop .sp-detail { columns: 2; column-gap: 18px; max-height: 48vh; overflow-y: auto; margin-top: 2px; }
 .set-pop .sp-cell { padding: 2px 0; border-bottom: 1px solid var(--border); break-inside: avoid; }
