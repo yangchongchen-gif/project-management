@@ -614,6 +614,15 @@
     ['psu1', 'psu2'].forEach(function (f) { ['Rack', 'Rpdu', 'Port'].forEach(function (p) { m[f + p] = -1; }); });
     return m;
   }
+  /* A saved import mapping applied in full: every slot the saved map binds
+     (base AND endpoint/PSU slots) survives; slots it lacks stay -1.
+     emptyEpMap(saved) must NOT be used for this — it force-clears the
+     endpoint slots, which made recognized formats show all ports unbound. */
+  function fullEpMap(saved) {
+    var m = emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
+    Object.keys(saved || {}).forEach(function (k) { var v = parseInt(saved[k], 10); m[k] = isNaN(v) ? -1 : v; });
+    return m;
+  }
   /* 按表头名猜列映射（桌面自动识别的简化同口径版：包含匹配） */
   /* Column auto-detection: a faithful port of the desktop's elevAutoMap
      (desktop app.js). Base slots are claimed in order rack/ru/model/height/
@@ -1441,7 +1450,7 @@
     parseEndpointFull: parseEndpointFull, psuLocPort: psuLocPort, devPsuTags: devPsuTags,
     parseSetSize: parseSetSize, setOfRack: setOfRack, recordSetHints: recordSetHints, detectRackSets: detectRackSets,
     summaryFrom: summaryFrom, settleKind: settleKind, settleRows: settleRows, settleSetSummary: settleSetSummary,
-    composeEndpoint: composeEndpoint, composePsu: composePsu, emptyEpMap: emptyEpMap,
+    composeEndpoint: composeEndpoint, composePsu: composePsu, emptyEpMap: emptyEpMap, fullEpMap: fullEpMap,
     guessMap: guessMap, mapFingerprint: mapFingerprint, buildItems: buildItems, DEV_HEADERS: DEV_HEADERS, devSheetMap: devSheetMap,
     EP_TYPES: EP_TYPES,
     normalizeRackName: normalizeRackName, rackKey: rackKey, rackNameEq: rackNameEq,

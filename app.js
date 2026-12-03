@@ -2749,7 +2749,7 @@ function wizProcessFile(file, targetRoomId, installDate) {
         confirmModal(t('webWizTitle'), t('webDevSheetMsg'), t('ok'), function () { devSheetImport(dm); });
         return;
       }
-      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, sheetName: wb.SheetNames[0], headerIdx: 0, map: null, step: 'sheet', installDate: installDate || null };
+      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, sheetName: wb.SheetNames[0], headerIdx: detectHeaderIdx(sheetAoa(wb.Sheets[wb.SheetNames[0]])), map: null, step: 'sheet', installDate: installDate || null };
       wizRender();
     };
     reader.readAsArrayBuffer(file);
@@ -2774,9 +2774,11 @@ function wizRender() {
     box.querySelectorAll('[data-wsheet]').forEach(function (c) {
       c.addEventListener('click', function () {
         W.sheetName = c.getAttribute('data-wsheet');
+        W.headerIdx = detectHeaderIdx(sheetAoa(W.wb.Sheets[W.sheetName]));
+        W.map = null;
         box.querySelectorAll('[data-wsheet]').forEach(function (x) { x.classList.toggle('sel', x === c); });
       });
-      c.addEventListener('dblclick', function () { W.sheetName = c.getAttribute('data-wsheet'); W.step = 'map'; wizRender(); });
+      c.addEventListener('dblclick', function () { W.sheetName = c.getAttribute('data-wsheet'); W.headerIdx = detectHeaderIdx(sheetAoa(W.wb.Sheets[W.sheetName])); W.map = null; W.step = 'map'; wizRender(); });
     });
     box.querySelector('#wzNext').addEventListener('click', function () { W.step = 'map'; wizRender(); });
     return;
@@ -2790,7 +2792,7 @@ function wizRender() {
       var savedFp = d.maps && d.maps['fp:' + W.fp];
       var saved = savedFp || (d.maps && d.maps[W.sheetName]);
       W.mapFromFp = !!savedFp;
-      W.map = saved ? C.emptyEpMap(saved) : C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
+      W.map = saved ? C.fullEpMap(saved) : C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
       // ensure all slots exist
       var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
       Object.keys(full).forEach(function (k) { if (W.map[k] == null) W.map[k] = full[k]; });
@@ -2817,7 +2819,7 @@ function wizRender() {
     }
     var prev = '<div class="tbl-wrap" style="max-height:180px;overflow:auto"><table class="tbl"><tbody>'
       + aoa.slice(0, 6).map(function (r, ri) {
-        return '<tr' + (ri === W.headerIdx ? ' class="hl"' : '') + '>' + r.slice(0, 10).map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
+        return '<tr' + (ri === W.headerIdx ? ' class="hl"' : '') + '>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
     var mapRows = slots.map(function (s) {
       return '<div class="frow"><label>' + esc(s[1]) + '</label><select class="inp" data-slot="' + s[0] + '">' + colOpts(W.map[s[0]]) + '</select></div>';
@@ -3124,7 +3126,7 @@ function openExtractModal() {
     var aoa = d.srcSheets[sheet];
     var h = detectHeaderIdx(aoa);
     var fpSaved = d.maps && d.maps['fp:' + C.mapFingerprint((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null)];
-    var map = fpSaved ? C.emptyEpMap(fpSaved) : ((d.maps && d.maps[sheet]) ? C.emptyEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null));
+    var map = fpSaved ? C.fullEpMap(fpSaved) : ((d.maps && d.maps[sheet]) ? C.fullEpMap(d.maps[sheet]) : C.guessMap((aoa[h] || []).map(function (v) { return String(v == null ? '' : v); }), h > 0 ? aoa[h - 1] : null));
     var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
     Object.keys(full).forEach(function (k) { if (map[k] == null) map[k] = full[k]; });
     lastItems = C.buildItems(aoa, h + 1, map, '');
