@@ -1157,10 +1157,42 @@ function rackRuns(members) {
   return runs.map(function (r) { return r.start === r.end ? r.start : r.start + '-' + r.end; }).join('、');
 }
 function showInfoPop(anchor, title, lines) {
+  showInfoPopHtml(anchor, title, lines.map(function (ln) { return esc(ln); }));
+}
+/* Rack-list popover: each rack name is a chip; a rack whose devices are ALL
+   completed gets a green frame （绿框 = 整柜已完成）. */
+function rackDoneSet(projectId, roomId) {
+  var p = S.store.projects.filter(function (x) { return x.id === projectId; })[0];
+  var room = p && C.roomById(p.data, roomId);
+  var done = {};
+  if (room) room.racks.forEach(function (rk) {
+    if (rk.devices.length && rk.devices.every(function (dv) { return !!dv.doneAt; })) done[rk.name] = true;
+  });
+  return done;
+}
+function rackChips(names, doneSet) {
+  return names.map(function (n) { return '<span class="sp-rack' + (doneSet[n] ? ' done' : '') + '">' + esc(n) + '</span>'; }).join('，');
+}
+function showRackPop(anchor, title, projectId, roomId, nameGroups) {
+  var doneSet = rackDoneSet(projectId, roomId);
+  var anyDone = false;
+  var lines = nameGroups.map(function (names) {
+    var chips = [];
+    names.forEach(function (n) { if (doneSet[n]) anyDone = true; chips.push(n); });
+    var out = [];
+    for (var i = 0; i < chips.length; i += 8) out.push(rackChips(chips.slice(i, i + 8), doneSet));
+    return out;
+  });
+  var flat = [];
+  lines.forEach(function (ls) { ls.forEach(function (l) { flat.push(l); }); });
+  if (anyDone) flat.push('<span class="sp-legend">' + esc(t('webPopDoneLegend')) + '</span>');
+  showInfoPopHtml(anchor, title, flat);
+}
+function showInfoPopHtml(anchor, title, htmlLines) {
   closeSetPop(); closeCardMenu();
   var pop = document.createElement('div');
   pop.className = 'set-pop'; pop.id = 'setPop';
-  pop.innerHTML = '<div class="sp-title">' + esc(title) + '</div>' + lines.map(function (ln) { return '<div class="sp-line">' + esc(ln) + '</div>'; }).join('');
+  pop.innerHTML = '<div class="sp-title">' + esc(title) + '</div>' + htmlLines.map(function (ln) { return '<div class="sp-line">' + ln + '</div>'; }).join('');
   document.body.appendChild(pop);
   var r = anchor.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
@@ -1470,7 +1502,7 @@ function renderBoard() {
       var c = monthByKey[parts.slice(0, 3).join('|')];
       var sl = c && (c.setLines || []).filter(function (x) { return x.size === +parts[3]; })[0];
       if (!sl) return;
-      showInfoPop(btn, 'RS' + sl.size, (sl.groups || []).map(function (g) { return rackRuns(g); }));
+      showRackPop(btn, 'RS' + sl.size, c.projectId, c.roomId, sl.groups || []);
     });
   });
   $('screen').querySelectorAll('[data-rackbtn]').forEach(function (btn) {
@@ -1478,9 +1510,7 @@ function renderBoard() {
       e.stopPropagation();
       var c = monthByKey[btn.getAttribute('data-rackbtn')];
       if (!c) return;
-      var names = c.rackNames || [], lines = [];
-      for (var i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join('，'));
-      showInfoPop(btn, c.roomName + ' · ' + names.length + ' 柜', lines);
+      showRackPop(btn, c.roomName + ' · ' + (c.rackNames || []).length + ' 柜', c.projectId, c.roomId, [c.rackNames || []]);
     });
   });
   var batchByKey = {};
@@ -1490,9 +1520,7 @@ function renderBoard() {
       e.stopPropagation();
       var b = batchByKey[btn.getAttribute('data-brackbtn')];
       if (!b) return;
-      var names = b.rackNames || [], lines = [];
-      for (var i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join('，'));
-      showInfoPop(btn, b.roomName + ' · ' + names.length + ' 柜', lines);
+      showRackPop(btn, b.roomName + ' · ' + (b.rackNames || []).length + ' 柜', b.projectId, b.roomId, [b.rackNames || []]);
     });
   });
   $('screen').querySelectorAll('[data-dots]').forEach(function (btn) {
