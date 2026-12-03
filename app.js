@@ -1641,6 +1641,15 @@ function attachBatchDrag(card, info) {
         return;
       }
       if (cur !== target) {
+        if (target === 'backlog' && cur) {
+          /* Moving a card BACK to 未开始 needs a confirmation first. */
+          confirmModal(t('boardBacklog'), t('webConfirmBacklog'), t('ok'), function () {
+            if (info.month) setBatchStatus(info, 'backlog', null);
+            else { info.status = 'backlog'; setBatchStatus(info, 'backlog', undefined); }
+            renderBoard();
+          });
+          return;
+        }
         if (info.month) setBatchStatus(info, target, null);
         else { info.status = target; setBatchStatus(info, target, undefined); }
       }
