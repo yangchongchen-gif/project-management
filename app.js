@@ -286,14 +286,68 @@ function railSyncClick() {
   pushNow();
 }
 function openSettingsPanel() {
+  var d0 = data();
+  var fmtCount = d0 && d0.maps ? Object.keys(d0.maps).length : 0;
   var html = modalHead(t('webSettings'))
     + '<div class="frow"><label>' + esc(t('langLabel')) + '</label>'
     + '<select id="setLangSel" class="langsel">' + langOptionsHtml() + '</select></div>'
+    + '<div class="frow"><label>' + esc(t('webFmtLib')) + '</label>'
+    + '<button type="button" class="btn ghost" id="setFmtLib">' + esc(t('webFmtLib')) + '（' + fmtCount + '）</button></div>'
     + (S.email ? '<p class="hint">' + esc(t('webSignedInAs', { email: S.email })) + '</p>' : '')
     + '<p class="hint">' + esc(railSyncLabel()) + '</p>';
   openModal(html);
   var sel = $('setLangSel');
   if (sel) sel.addEventListener('change', function () { setLang(this.value); openSettingsPanel(); });
+  var fb = $('setFmtLib');
+  if (fb) fb.addEventListener('click', openFormatLib);
+}
+/* ---- format library （格式库）: saved import mappings, view + delete ----
+   Entries live in data.maps: 'fp:<fingerprint>' (header-format library)
+   plus legacy sheet-name keys. Editing a mapping stays in the import
+   wizard (change the columns, confirm, and it is re-saved). */
+function colLetterOf(i) {
+  var s = '', n = i + 1;
+  while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+function fmtMapSummary(m) {
+  var names = { rack: t('elevFldRack'), ru: t('elevFldRu'), model: t('elevFldModel'), height: t('elevFldHeight'), room: t('elevFldRoom'), set: t('elevFldSet') };
+  ['eth0', 'eth1', 'bmc'].forEach(function (ep) { names[ep + 'Rack'] = ep.toUpperCase() + '·' + t('elevFldRack'); names[ep + 'Ru'] = ep.toUpperCase() + '·' + t('elevFldRu'); names[ep + 'Port'] = ep.toUpperCase() + '·' + t('elevFldPort'); });
+  ['psu1', 'psu2'].forEach(function (f) { names[f + 'Rack'] = f.toUpperCase() + '·' + t('elevFldRack'); names[f + 'Rpdu'] = f.toUpperCase() + '·RPDU'; names[f + 'Port'] = f.toUpperCase() + '·' + t('elevFldPort'); });
+  var order = ['rack', 'ru', 'model', 'height', 'room', 'set', 'eth0Rack', 'eth0Ru', 'eth0Port', 'eth1Rack', 'eth1Ru', 'eth1Port', 'bmcRack', 'bmcRu', 'bmcPort', 'psu1Rack', 'psu1Rpdu', 'psu1Port', 'psu2Rack', 'psu2Rpdu', 'psu2Port'];
+  return order.filter(function (k) { return m[k] >= 0; }).map(function (k) { return names[k] + '=' + colLetterOf(m[k]); }).join(' · ');
+}
+function fmtEntryTitle(k) {
+  return k.indexOf('fp:') === 0 ? t('webFmtFp') + ' ' + k.slice(3, 11) + '…' : t('webFmtSheet') + '：' + k;
+}
+function openFormatLib() {
+  var d = data();
+  var maps = (d && d.maps) || {};
+  var keys = Object.keys(maps).sort(function (a, b) {
+    var fa = a.indexOf('fp:') === 0 ? 0 : 1, fb = b.indexOf('fp:') === 0 ? 0 : 1;
+    return fa - fb || (a < b ? -1 : 1);
+  });
+  var ro = isRO();
+  var rows = keys.map(function (k) {
+    return '<div class="card" style="margin-bottom:8px"><span class="ttl">' + esc(fmtEntryTitle(k)) + '</span>'
+      + '<div class="meta">' + esc(fmtMapSummary(maps[k])) + '</div>'
+      + (ro ? '' : '<div style="margin-top:6px"><button type="button" class="btn ghost" data-fmdel="' + esc(k) + '">' + esc(t('deleteBtn')) + '</button></div>')
+      + '</div>';
+  }).join('');
+  var box = openModal(modalHead(t('webFmtLib'))
+    + (keys.length ? rows : '<p class="hint">' + esc(t('webFmtLibEmpty')) + '</p>')
+    + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button></div>', true);
+  box.querySelectorAll('[data-fmdel]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-fmdel');
+      confirmModal(t('deleteBtn'), t('webConfirmDelete', { name: fmtEntryTitle(k) }), t('deleteBtn'), function () {
+        var dd = data();
+        if (dd && dd.maps) delete dd.maps[k];
+        saveStore();
+        openFormatLib();
+      });
+    });
+  });
 }
 function wireRail() {
   var on = function (id, fn) { var b = $(id); if (b) b.addEventListener('click', fn); };
