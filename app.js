@@ -1608,55 +1608,48 @@ function confirmModal(title, msg, okLabel, onOk) {
   box.querySelector('#cfOk').addEventListener('click', function () { closeModal(); onOk(); });
 }
 function boardNewProject() {
-  // 新建 dialog: 项目组 -> 机房 -> 房间 (create-or-select each level) + 导入文件
-  var projOpts = S.store.projects.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('')
-    + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
-  var box = openModal(modalHead(t('webNewBtn'))
-    + '<div class="frow"><label>' + esc(t('webLevelProject')) + '</label><select class="inp" id="nwProjSel">' + projOpts + '</select>'
-    + '<input type="text" id="nwProjName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
-    + '<div class="frow"><label>' + esc(t('webLevelSite')) + '</label><select class="inp" id="nwSiteSel"></select>'
-    + '<input type="text" id="nwSiteName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
-    + '<div class="frow"><label>' + esc(t('webLevelRoom')) + '</label><select class="inp" id="nwRoomSel"></select>'
-    + '<input type="text" id="nwRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
-    + '<div class="mfoot"><button type="button" class="btn ghost" id="nwImport">' + esc(t('webImportFileBtn')) + '</button>'
-    + '<input type="file" id="nwFile" accept=".xlsx,.xls,.csv" hidden>'
-    + '<span class="spacer"></span>'
-    + '<button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
-    + '<button type="button" class="btn" id="nwOk">' + esc(t('ok')) + '</button></div>');
-  function curProj() {
-    var sel = box.querySelector('#nwProjSel');
-    return S.store.projects.filter(function (p) { return p.id === sel.value; })[0] || null;
-  }
-  function fillSites() {
-    var p = curProj();
-    var sel = box.querySelector('#nwSiteSel');
-    sel.innerHTML = (p ? p.data.sites.map(function (st) { return '<option value="' + esc(st.id) + '">' + esc(st.name) + '</option>'; }).join('') : '')
+  // 新建：先选方式 —「导入文件」先选 项目组 + 机房，再选文件（房间按文件的
+  // Room 列自动分，不再预先锁定某个房间）；「手动输入」逐级选/建
+  // 项目组 -> 机房 -> 房间，然后进房间手动加设备。
+  function projOpts() {
+    return S.store.projects.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('')
       + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
-    box.querySelector('#nwSiteName').style.display = sel.value === '__new__' ? '' : 'none';
-    fillRooms();
   }
-  function fillRooms() {
-    var p = curProj();
-    var siteSel = box.querySelector('#nwSiteSel');
-    var sel = box.querySelector('#nwRoomSel');
-    var rooms = p ? p.data.rooms.filter(function (r) { return r.siteId === siteSel.value; }) : [];
-    sel.innerHTML = rooms.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('')
-      + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
-    box.querySelector('#nwRoomName').style.display = sel.value === '__new__' ? '' : 'none';
+  function showChoice() {
+    var box = openModal(modalHead(t('webNewBtn'))
+      + '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">'
+      + '<div class="card" id="nwChoiceImport"><span class="ttl">' + esc(t('webImportFileBtn')) + '</span><div class="meta">' + esc(t('webNewImportHint')) + '</div></div>'
+      + '<div class="card" id="nwChoiceManual"><span class="ttl">' + esc(t('webNewManual')) + '</span><div class="meta">' + esc(t('webNewManualHint')) + '</div></div>'
+      + '</div>'
+      + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button></div>');
+    box.querySelector('#nwChoiceImport').addEventListener('click', showImport);
+    box.querySelector('#nwChoiceManual').addEventListener('click', showManual);
   }
-  box.querySelector('#nwProjSel').addEventListener('change', function () {
-    box.querySelector('#nwProjName').style.display = this.value === '__new__' ? '' : 'none';
+  function wireProjSite(box, afterSite) {
+    function curProj() {
+      var sel = box.querySelector('#nwProjSel');
+      return S.store.projects.filter(function (p) { return p.id === sel.value; })[0] || null;
+    }
+    function fillSites() {
+      var p = curProj();
+      var sel = box.querySelector('#nwSiteSel');
+      sel.innerHTML = (p ? p.data.sites.map(function (st) { return '<option value="' + esc(st.id) + '">' + esc(st.name) + '</option>'; }).join('') : '')
+        + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
+      box.querySelector('#nwSiteName').style.display = sel.value === '__new__' ? '' : 'none';
+      if (afterSite) afterSite();
+    }
+    box.querySelector('#nwProjSel').addEventListener('change', function () {
+      box.querySelector('#nwProjName').style.display = this.value === '__new__' ? '' : 'none';
+      fillSites();
+    });
+    box.querySelector('#nwSiteSel').addEventListener('change', function () {
+      box.querySelector('#nwSiteName').style.display = this.value === '__new__' ? '' : 'none';
+      if (afterSite) afterSite();
+    });
     fillSites();
-  });
-  box.querySelector('#nwSiteSel').addEventListener('change', function () {
-    box.querySelector('#nwSiteName').style.display = this.value === '__new__' ? '' : 'none';
-    fillRooms();
-  });
-  box.querySelector('#nwRoomSel').addEventListener('change', function () {
-    box.querySelector('#nwRoomName').style.display = this.value === '__new__' ? '' : 'none';
-  });
-  fillSites();
-  function resolveChain() {
+    return curProj;
+  }
+  function resolveProjSite(box, curProj) {
     var projSel = box.querySelector('#nwProjSel');
     var p;
     if (projSel.value === '__new__') {
@@ -1676,34 +1669,79 @@ function boardNewProject() {
       site = { id: C.uid(), name: sn };
       d.sites.push(site);
     } else site = C.siteById(d, siteSel.value) || d.sites[0];
-    var roomSel = box.querySelector('#nwRoomSel');
-    var room;
-    if (roomSel.value === '__new__') {
-      var rn = box.querySelector('#nwRoomName').value.trim();
-      if (!rn) return null;
-      room = d.rooms.filter(function (r) { return r.name === rn && r.siteId === site.id; })[0] || C.addRoom(d, rn, '', 48, '', site.id);
-    } else room = C.roomById(d, roomSel.value);
-    if (!room) return null;
-    saveStore();
-    return { project: p, site: site, room: room };
+    if (!site) return null;
+    return { project: p, site: site };
   }
-  box.querySelector('#nwOk').addEventListener('click', function () {
-    var chain = resolveChain();
-    if (!chain) { toast(t('webNewLevel'), true); return; }
-    closeModal();
-    enterRoom(chain.project.id, chain.room.id);
-  });
-  box.querySelector('#nwImport').addEventListener('click', function () { box.querySelector('#nwFile').click(); });
-  box.querySelector('#nwFile').addEventListener('change', function () {
-    var file = this.files && this.files[0];
-    this.value = '';
-    if (!file) return;
-    var chain = resolveChain();
-    if (!chain) { toast(t('webNewLevel'), true); return; }
-    var installDate = C.parseFilenameDate(file.name) || C.today();
-    closeModal();
-    openImportWizard(chain.room.id, { file: file, installDate: installDate });
-  });
+  function projSiteRows() {
+    return '<div class="frow"><label>' + esc(t('webLevelProject')) + '</label><select class="inp" id="nwProjSel">' + projOpts() + '</select>'
+      + '<input type="text" id="nwProjName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+      + '<div class="frow"><label>' + esc(t('webLevelSite')) + '</label><select class="inp" id="nwSiteSel"></select>'
+      + '<input type="text" id="nwSiteName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>';
+  }
+  function showImport() {
+    var box = openModal(modalHead(t('webNewBtn') + ' · ' + t('webImportFileBtn'))
+      + projSiteRows()
+      + '<div class="mfoot"><button type="button" class="btn ghost" id="nwBack">' + esc(t('back')) + '</button>'
+      + '<button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+      + '<span class="spacer"></span>'
+      + '<button type="button" class="btn" id="nwPick">' + esc(t('webPickFile')) + '</button>'
+      + '<input type="file" id="nwFile" accept=".xlsx,.xls,.csv" hidden></div>');
+    var curProj = wireProjSite(box, null);
+    box.querySelector('#nwBack').addEventListener('click', showChoice);
+    box.querySelector('#nwPick').addEventListener('click', function () { box.querySelector('#nwFile').click(); });
+    box.querySelector('#nwFile').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      this.value = '';
+      if (!file) return;
+      var chain = resolveProjSite(box, curProj);
+      if (!chain) { toast(t('webNewLevel'), true); return; }
+      saveStore();
+      var installDate = C.parseFilenameDate(file.name) || C.today();
+      closeModal();
+      openImportWizard(null, { file: file, installDate: installDate, siteId: chain.site.id });
+    });
+  }
+  function showManual() {
+    var box = openModal(modalHead(t('webNewBtn') + ' · ' + t('webNewManual'))
+      + projSiteRows()
+      + '<div class="frow"><label>' + esc(t('webLevelRoom')) + '</label><select class="inp" id="nwRoomSel"></select>'
+      + '<input type="text" id="nwRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+      + '<div class="mfoot"><button type="button" class="btn ghost" id="nwBack">' + esc(t('back')) + '</button>'
+      + '<button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+      + '<span class="spacer"></span>'
+      + '<button type="button" class="btn" id="nwOk">' + esc(t('ok')) + '</button></div>');
+    function fillRooms() {
+      var p = S.store.projects.filter(function (x) { return x.id === box.querySelector('#nwProjSel').value; })[0] || null;
+      var siteSel = box.querySelector('#nwSiteSel');
+      var sel = box.querySelector('#nwRoomSel');
+      var rooms = p ? p.data.rooms.filter(function (r) { return r.siteId === siteSel.value; }) : [];
+      sel.innerHTML = rooms.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('')
+        + '<option value="__new__">' + esc(t('webNewLevel')) + '</option>';
+      box.querySelector('#nwRoomName').style.display = sel.value === '__new__' ? '' : 'none';
+    }
+    var curProj = wireProjSite(box, fillRooms);
+    box.querySelector('#nwRoomSel').addEventListener('change', function () {
+      box.querySelector('#nwRoomName').style.display = this.value === '__new__' ? '' : 'none';
+    });
+    box.querySelector('#nwBack').addEventListener('click', showChoice);
+    box.querySelector('#nwOk').addEventListener('click', function () {
+      var chain = resolveProjSite(box, curProj);
+      if (!chain) { toast(t('webNewLevel'), true); return; }
+      var d = chain.project.data;
+      var roomSel = box.querySelector('#nwRoomSel');
+      var room;
+      if (roomSel.value === '__new__') {
+        var rn = box.querySelector('#nwRoomName').value.trim();
+        if (!rn) { toast(t('webNewLevel'), true); return; }
+        room = d.rooms.filter(function (r) { return r.name === rn && r.siteId === chain.site.id; })[0] || C.addRoom(d, rn, '', 48, '', chain.site.id);
+      } else room = C.roomById(d, roomSel.value);
+      if (!room) { toast(t('webNewLevel'), true); return; }
+      saveStore();
+      closeModal();
+      enterRoom(chain.project.id, room.id);
+    });
+  }
+  showChoice();
 }
 function boardRenameProject(id) {
   var p = S.store.projects.filter(function (x) { return x.id === id; })[0];
@@ -2726,7 +2764,7 @@ function sheetAoa(ws) { return XLSX.utils.sheet_to_json(ws, { header: 1, defval:
 var W = null; // wizard state
 function openImportWizard(targetRoomId, opts) {
   opts = opts || {};
-  if (opts.file) { wizProcessFile(opts.file, targetRoomId, opts.installDate); return; }
+  if (opts.file) { wizProcessFile(opts.file, targetRoomId, opts.installDate, opts.siteId); return; }
   var box = openModal(modalHead(t('webWizTitle'))
     + '<div class="frow"><label>' + esc(t('excelFilter')) + '</label><input type="file" id="wzFile" accept=".xlsx,.xls,.csv"></div>'
     + '<p class="hint" id="wzMsg"></p>'
@@ -2737,7 +2775,7 @@ function openImportWizard(targetRoomId, opts) {
     wizProcessFile(file, targetRoomId, C.parseFilenameDate(file.name) || undefined);
   });
 }
-function wizProcessFile(file, targetRoomId, installDate) {
+function wizProcessFile(file, targetRoomId, installDate, siteId) {
   ensureXLSX().then(function () {
     var reader = new FileReader();
     reader.onload = function () {
@@ -2749,7 +2787,7 @@ function wizProcessFile(file, targetRoomId, installDate) {
         confirmModal(t('webWizTitle'), t('webDevSheetMsg'), t('ok'), function () { devSheetImport(dm); });
         return;
       }
-      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, sheetName: wb.SheetNames[0], headerIdx: detectHeaderIdx(sheetAoa(wb.Sheets[wb.SheetNames[0]])), map: null, step: 'sheet', installDate: installDate || null };
+      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, presetSiteId: siteId || null, sheetName: wb.SheetNames[0], headerIdx: detectHeaderIdx(sheetAoa(wb.Sheets[wb.SheetNames[0]])), map: null, step: 'sheet', installDate: installDate || null };
       wizRender();
     };
     reader.readAsArrayBuffer(file);
@@ -2814,10 +2852,11 @@ function wizRender() {
     });
     function colOpts(cur) {
       var o = '<option value="-1">—</option>';
-      headers.forEach(function (h, i) { o += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>' + esc(String.fromCharCode(65 + (i % 26))) + ': ' + esc(h) + '</option>'; });
+      headers.forEach(function (h, i) { o += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>' + esc(colLetterOf(i)) + ': ' + esc(h) + '</option>'; });
       return o;
     }
     var prev = '<div class="tbl-wrap" style="max-height:180px;overflow:auto"><table class="tbl"><tbody>'
+      + '<tr class="colhdr">' + headers.map(function (_, ci) { return '<td>' + esc(colLetterOf(ci)) + '</td>'; }).join('') + '</tr>'
       + aoa.slice(0, 6).map(function (r, ri) {
         return '<tr' + (ri === W.headerIdx ? ' class="hl"' : '') + '>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
@@ -2846,27 +2885,53 @@ function wizRender() {
   }
   if (W.step === 'target') {
     var targetRoom = W.targetRoomId ? C.roomById(d, W.targetRoomId) : null;
-    var autoSplit = !targetRoom && W.map.room >= 0;
-    var siteOpts = d.sites.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('');
+    // distinct values of the file's Room column (when mapped)
+    var fileRooms = [];
+    if (W.map.room >= 0) {
+      W.aoa.slice(W.headerIdx + 1).forEach(function (row) {
+        var v = String(row[W.map.room] == null ? '' : row[W.map.room]).trim();
+        if (v && fileRooms.indexOf(v) < 0) fileRooms.push(v);
+      });
+    }
+    W.fileRooms = fileRooms;
+    var mismatch = !!(targetRoom && fileRooms.length && fileRooms.indexOf(targetRoom.name) < 0);
+    var defMode = mismatch ? 'auto'
+      : targetRoom ? 'fixed'
+      : (W.map.room >= 0 && fileRooms.length) ? 'auto' : 'new';
+    var siteOpts = d.sites.map(function (s) { return '<option value="' + esc(s.id) + '"' + (W.presetSiteId === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
+    var roomOpts = '';
+    if (W.map.room >= 0 && fileRooms.length) roomOpts += '<option value="__auto__"' + (defMode === 'auto' ? ' selected' : '') + '>' + esc(t('webWizRoomAuto')) + '（' + esc(fileRooms.join(', ')) + '）</option>';
+    d.rooms.forEach(function (r) {
+      var st = d.sites.filter(function (s) { return s.id === r.siteId; })[0];
+      roomOpts += '<option value="' + esc(r.id) + '"' + (defMode === 'fixed' && targetRoom && r.id === targetRoom.id ? ' selected' : '') + '>' + esc((st ? st.name + ' · ' : '') + r.name) + '</option>';
+    });
+    roomOpts += '<option value="__new__"' + (defMode === 'new' ? ' selected' : '') + '>' + esc(t('webWizRoomNew')) + '</option>';
     var box3 = openModal(modalHead(t('webWizTitle'))
-      + (targetRoom
-        ? '<div class="frow"><label>' + esc(t('webWizRoomName')) + '</label><input type="text" value="' + esc(targetRoom.name) + '" disabled></div>'
-        : (autoSplit
-          ? '<p class="hint">' + esc(t('elevWizRoomsDetected')) + '</p><div class="frow"><label>' + esc(t('elevAddSiteTitle')) + '</label><select class="inp" id="wzSite">' + siteOpts + '</select></div>'
-          : '<div class="frow"><label>' + esc(t('webWizRoomName')) + '</label><input type="text" id="wzRoomName" value="' + esc(W.sheetName) + '"></div>'
-            + '<div class="frow"><label>' + esc(t('elevAddSiteTitle')) + '</label><select class="inp" id="wzSite">' + siteOpts + '</select></div>'))
+      + (mismatch ? '<p class="hint" style="color:#b3261e">' + esc(t('webWizRoomMismatch', { rooms: fileRooms.join(', '), name: targetRoom.name })) + '</p>' : '')
+      + '<div class="frow"><label>' + esc(t('webWizRoomName')) + '</label><select class="inp" id="wzRoomSel">' + roomOpts + '</select></div>'
+      + '<div class="frow" id="wzRoomNameRow" style="display:none"><label>' + esc(t('webWizRoomName')) + '</label><input type="text" id="wzRoomName" value="' + esc(W.sheetName) + '"></div>'
+      + '<div class="frow" id="wzSiteRow"><label>' + esc(t('elevAddSiteTitle')) + '</label><select class="inp" id="wzSite">' + siteOpts + '</select></div>'
       + '<div class="frow"><label>' + esc(t('webWizTotalU')) + '</label><input type="number" id="wzTotalU" value="' + (targetRoom ? targetRoom.totalU : 48) + '" min="1"></div>'
       + '<div class="frow"><label>' + esc(t('webWizTeam')) + '</label><input type="text" id="wzTeam" value=""></div>'
       + '<div class="mfoot"><button type="button" class="btn ghost" id="wzBack2">' + esc(t('back')) + '</button>'
       + '<button type="button" class="btn" id="wzRun">' + esc(t('webWizStart')) + '</button></div>');
+    var roomSel = box3.querySelector('#wzRoomSel');
+    function syncRoomRows() {
+      var v = roomSel.value;
+      box3.querySelector('#wzRoomNameRow').style.display = v === '__new__' ? '' : 'none';
+      box3.querySelector('#wzSiteRow').style.display = (v === '__new__' || v === '__auto__') ? '' : 'none';
+    }
+    roomSel.addEventListener('change', syncRoomRows);
+    syncRoomRows();
     box3.querySelector('#wzBack2').addEventListener('click', function () { W.step = 'map'; wizRender(); });
     box3.querySelector('#wzRun').addEventListener('click', function () {
       W.totalU = parseInt(box3.querySelector('#wzTotalU').value, 10) || 48;
       W.team = box3.querySelector('#wzTeam').value.trim();
+      var v = roomSel.value;
       var siteSel = box3.querySelector('#wzSite');
-      W.siteId = siteSel ? siteSel.value : (targetRoom ? targetRoom.siteId : null);
-      var rn = box3.querySelector('#wzRoomName');
-      W.roomName = rn ? rn.value.trim() : (targetRoom ? targetRoom.name : '');
+      if (v === '__auto__') { W.roomMode = 'auto'; W.siteId = siteSel ? siteSel.value : null; W.roomName = ''; }
+      else if (v === '__new__') { W.roomMode = 'new'; W.siteId = siteSel ? siteSel.value : null; W.roomName = box3.querySelector('#wzRoomName').value.trim() || W.sheetName; }
+      else { W.roomMode = 'fixed'; W.fixedRoomId = v; W.siteId = null; W.roomName = ''; }
       wizRun();
     });
   }
@@ -2903,7 +2968,15 @@ function wizRun() {
 }
 function wizRoomFor(item) {
   var d = data();
-  if (W.targetRoomId) return C.roomById(d, W.targetRoomId);
+  if (W.roomMode === 'fixed') return C.roomById(d, W.fixedRoomId);
+  if (W.roomMode === 'new') {
+    var nm = W.roomName;
+    var ex = d.rooms.filter(function (r) { return r.name === nm && (!W.siteId || r.siteId === W.siteId); })[0]
+      || d.rooms.filter(function (r) { return r.name === nm; })[0];
+    return ex || C.addRoom(d, nm, '', W.totalU, '', W.siteId);
+  }
+  // auto: split by the file's Room column (fallback: the locked target room)
+  if (W.targetRoomId && !(W.map.room >= 0 && item.roomVal)) return C.roomById(d, W.targetRoomId);
   var name = (W.map.room >= 0 && item.roomVal) ? item.roomVal : W.roomName;
   var room = d.rooms.filter(function (r) { return r.name === name && (!W.siteId || r.siteId === W.siteId); })[0];
   if (!room) room = d.rooms.filter(function (r) { return r.name === name; })[0];

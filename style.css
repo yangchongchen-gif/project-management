@@ -184,6 +184,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-glow
 .tbl th, .tbl td { border: 1px solid var(--border); padding: 6px 8px; font-size: 13px; text-align: start; vertical-align: top; }
 .tbl th { background: var(--surface-2); font-weight: 600; }
 .tbl tr.hl td { background: #fdf0ef; }
+.tbl tr.colhdr td { background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: 12px; text-align: center; padding: 3px 8px; }
 .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; }
 .tbl input[type="text"], .tbl input[type="number"] { width: 100%; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; }
 .tbl input:focus { border-color: var(--accent); outline: none; }
