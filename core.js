@@ -1731,6 +1731,29 @@
     return { wall: 'right', pos: clamp(y / h) };
   }
   function fpIsRackCell(type) { return FP_RACK_TYPES.indexOf(type) >= 0; }
+  /* Fill empty plan cells from the room's existing racks, on their natural
+     cell (AB15 -> row AB col 15). Plans created before rows past Z worked
+     never placed AA/AB racks, and racks added later only synced on import,
+     so opening the plan now back-fills any empty cell that has a rack.
+     Manually set types (shikra/idf/none/switch/...) are left alone.
+     Returns true when a cell changed. */
+  function fpSyncCells(plan, room) {
+    if (!plan || !room) return false;
+    if (!plan.cells) plan.cells = {};
+    var changed = false;
+    (room.racks || []).forEach(function (rk) {
+      var m = /^([A-Za-z]+)(\d+)$/.exec(String(rk.name || '').trim());
+      if (!m) return;
+      var ri = fpRowIndex(m[1]), ci = parseInt(m[2], 10) - 1;
+      if (ri < 0 || ri >= plan.rows || ci < 0 || ci >= plan.cols) return;
+      var nm = fpCellName(ri, ci);
+      var cur = plan.cells[nm];
+      if (cur && cur !== 'empty') return;
+      plan.cells[nm] = (rk.devices && rk.devices.length) ? detectFloorCellType(rk.devices) : 'rack';
+      changed = true;
+    });
+    return changed;
+  }
 
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
@@ -1773,6 +1796,6 @@
     FP_TYPES: FP_TYPES, FP_RACK_TYPES: FP_RACK_TYPES, isSwitchModel: isSwitchModel,
     detectFloorCellType: detectFloorCellType, fpCellName: fpCellName, fpRowLetter: fpRowLetter, fpRowIndex: fpRowIndex,
     fpCreatePlan: fpCreatePlan, fpAutoPairs: fpAutoPairs, fpSnapDoor: fpSnapDoor,
-    fpIsRackCell: fpIsRackCell
+    fpIsRackCell: fpIsRackCell, fpSyncCells: fpSyncCells
   };
 });

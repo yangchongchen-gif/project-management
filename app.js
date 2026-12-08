@@ -2855,6 +2855,9 @@ function renderFpSection(room) {
     });
     return;
   }
+  /* Back-fill empty cells from existing racks (e.g. AA/AB racks in a plan
+     created before rows past Z worked). */
+  if (C.fpSyncCells(plan, room) && !isRO()) saveStore();
   var linkedRows = {};
   (plan.links || []).forEach(function (pr) { linkedRows[pr[0]] = pr[1]; linkedRows[pr[1]] = pr[0]; });
   var html = '<div class="fp-toolbar">'
