@@ -2800,20 +2800,56 @@ function fpDoorStyle(door) {
   if (door.wall === 'right') return 'right:0;top:' + p + '%;transform:translateY(-50%)';
   return 'bottom:0;left:' + p + '%;transform:translateX(-50%)';
 }
+function fpDoorOptsHtml(current) {
+  var presets = [['fpDoorBL', 'bottom', 0.15], ['fpDoorBC', 'bottom', 0.5], ['fpDoorBR', 'bottom', 0.85], ['fpDoorLC', 'left', 0.5], ['fpDoorRC', 'right', 0.5]];
+  return presets.map(function (p) {
+    var cur = current && current.wall === p[1] && Math.abs((current.pos || 0) - p[2]) < 0.01;
+    return '<button type="button" class="btn ghost sm fp-door-opt' + (cur ? ' cur' : '') + '" data-wall="' + p[1] + '" data-pos="' + p[2] + '">' + esc(t(p[0])) + '</button>';
+  }).join('');
+}
+function fpEditFormHtml(plan) {
+  return '<div class="fp-setup" id="fpEditForm"><h3>' + esc(t('fpEditPlan')) + '</h3>'
+    + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="100" value="' + plan.cols + '" class="inp" id="fpEditCols"></div>'
+    + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="100" value="' + plan.rows + '" class="inp" id="fpEditRows"></div>'
+    + '<div class="frow"><label>' + esc(t('fpDoor')) + '</label><span class="fp-door-opts">' + fpDoorOptsHtml(plan.door) + '</span></div>'
+    + '<button type="button" class="btn" id="fpEditSave">' + esc(t('save')) + '</button> '
+    + '<button type="button" class="btn ghost" id="fpEditCancel">' + esc(t('cancel')) + '</button></div>';
+}
 function renderFpSection(room) {
   var host = $('fpSection');
   if (!host) return;
   var plan = room.floorPlan;
   if (!plan) {
     if (isRO()) { host.innerHTML = '<p class="hint">' + esc(t('elevRoomEmpty')) + '</p>'; return; }
+    if (!S.fpCreating) {
+      host.innerHTML = '<button type="button" class="btn" id="fpAddPlan">' + esc(t('fpAddPlan')) + '</button>';
+      host.querySelector('#fpAddPlan').addEventListener('click', function () {
+        S.fpCreating = true;
+        renderFpSection(room);
+      });
+      return;
+    }
+    var doorPresets = [['fpDoorBL', 'bottom', 0.15], ['fpDoorBC', 'bottom', 0.5], ['fpDoorBR', 'bottom', 0.85], ['fpDoorLC', 'left', 0.5], ['fpDoorRC', 'right', 0.5]];
     host.innerHTML = '<div class="fp-setup"><h3>' + esc(t('fpSetupTitle')) + '</h3>'
       + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="100" value="12" class="inp" id="fpCols"></div>'
       + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="100" value="4" class="inp" id="fpRows"></div>'
+      + '<div class="frow"><label>' + esc(t('fpDoor')) + '</label><span class="fp-door-opts">'
+      + doorPresets.map(function (p, i) {
+          return '<button type="button" class="btn ghost sm fp-door-opt' + (i === 0 ? ' cur' : '') + '" data-wall="' + p[1] + '" data-pos="' + p[2] + '">' + esc(t(p[0])) + '</button>';
+        }).join('') + '</span></div>'
       + '<button type="button" class="btn" id="fpCreate">' + esc(t('fpCreate')) + '</button></div>';
+    var pickedDoor = { wall: 'bottom', pos: 0.15 };
+    host.querySelectorAll('.fp-door-opt').forEach(function (b) {
+      b.addEventListener('click', function () {
+        pickedDoor = { wall: b.getAttribute('data-wall'), pos: parseFloat(b.getAttribute('data-pos')) };
+        host.querySelectorAll('.fp-door-opt').forEach(function (x) { x.classList.toggle('cur', x === b); });
+      });
+    });
     host.querySelector('#fpCreate').addEventListener('click', function () {
       var cols = Math.max(1, Math.min(100, parseInt(host.querySelector('#fpCols').value, 10) || 12));
       var rows = Math.max(1, Math.min(100, parseInt(host.querySelector('#fpRows').value, 10) || 4));
-      room.floorPlan = C.fpCreatePlan(room, cols, rows);
+      room.floorPlan = C.fpCreatePlan(room, cols, rows, pickedDoor);
+      S.fpCreating = false;
       saveStore();
       renderRoom(room.id);
     });
@@ -2823,11 +2859,10 @@ function renderFpSection(room) {
   (plan.links || []).forEach(function (pr) { linkedRows[pr[0]] = pr[1]; linkedRows[pr[1]] = pr[0]; });
   var html = '<div class="fp-toolbar">'
     + (isRO() ? '' : '<button type="button" class="btn ghost sm" id="fpAddRow">' + esc(t('fpAddRow')) + '</button>'
-    + '<button type="button" class="btn ghost sm" id="fpAddCol">' + esc(t('fpAddCol')) + '</button>')
-    + '<span class="small">' + esc(t('fpDoor')) + '</span>'
-    + [['fpDoorBL', 'bottom', 0.15], ['fpDoorBC', 'bottom', 0.5], ['fpDoorBR', 'bottom', 0.85], ['fpDoorLC', 'left', 0.5], ['fpDoorRC', 'right', 0.5]].map(function (p) {
-      return '<button type="button" class="btn ghost sm fp-door-preset" data-wall="' + p[1] + '" data-pos="' + p[2] + '">' + esc(t(p[0])) + '</button>';
-    }).join('') + '</div>'
+    + '<button type="button" class="btn ghost sm" id="fpAddCol">' + esc(t('fpAddCol')) + '</button>'
+    + '<button type="button" class="btn ghost sm" id="fpEditPlan">' + esc(t('fpEditPlan')) + '</button>')
+    + '</div>'
+    + (S.fpEditing && !isRO() ? fpEditFormHtml(plan) : '')
     + '<div class="fp-wrap" id="fpWrap">'
     + '<div class="fp-door" id="fpDoor" style="' + fpDoorStyle(plan.door) + '">' + esc(t('fpDoor')) + '</div>';
   for (var r = 0; r < plan.rows; r++) {
@@ -2899,6 +2934,38 @@ function wireFpSection(room, plan) {
     saveStore();
     renderRoom(room.id);
   });
+  var editBtn = $('fpEditPlan');
+  if (editBtn) editBtn.addEventListener('click', function () {
+    if (ro) return;
+    S.fpEditing = !S.fpEditing;
+    renderRoom(room.id);
+  });
+  var editForm = $('fpEditForm');
+  if (editForm) {
+    var pickedDoor = { wall: plan.door.wall, pos: plan.door.pos };
+    editForm.querySelectorAll('.fp-door-opt').forEach(function (b) {
+      b.addEventListener('click', function () {
+        pickedDoor = { wall: b.getAttribute('data-wall'), pos: parseFloat(b.getAttribute('data-pos')) };
+        editForm.querySelectorAll('.fp-door-opt').forEach(function (x) { x.classList.toggle('cur', x === b); });
+      });
+    });
+    editForm.querySelector('#fpEditSave').addEventListener('click', function () {
+      if (ro) return;
+      plan.cols = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditCols').value, 10) || plan.cols));
+      plan.rows = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditRows').value, 10) || plan.rows));
+      plan.door = pickedDoor;
+      plan.links = (plan.links || []).filter(function (pr) {
+        return C.fpRowIndex(pr[0]) < plan.rows && C.fpRowIndex(pr[1]) < plan.rows;
+      });
+      S.fpEditing = false;
+      saveStore();
+      renderRoom(room.id);
+    });
+    editForm.querySelector('#fpEditCancel').addEventListener('click', function () {
+      S.fpEditing = false;
+      renderRoom(room.id);
+    });
+  }
   /* Door presets + drag (drag snaps to the nearest wall on release). */
   wrap.parentElement.querySelectorAll('.fp-door-preset').forEach(function (b) {
     b.addEventListener('click', function () {

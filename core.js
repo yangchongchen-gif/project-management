@@ -180,18 +180,27 @@
       /* Floor plan (web): grid size, door, per-cell types, linked row pairs. */
       if (r.floorPlan && typeof r.floorPlan === 'object') {
         var fp = r.floorPlan;
-        var fpCols = Math.max(1, Math.min(40, parseInt(fp.cols, 10) || 0));
-        var fpRows = Math.max(1, Math.min(40, parseInt(fp.rows, 10) || 0));
+        var fpCols = Math.max(1, Math.min(100, parseInt(fp.cols, 10) || 0));
+        var fpRows = Math.max(1, Math.min(100, parseInt(fp.rows, 10) || 0));
         if (fpCols && fpRows) {
           var plan = { cols: fpCols, rows: fpRows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
           if (fp.door && ['bottom', 'top', 'left', 'right'].indexOf(fp.door.wall) >= 0) plan.door.wall = fp.door.wall;
           if (fp.door && isFinite(parseFloat(fp.door.pos))) plan.door.pos = Math.max(0, Math.min(1, parseFloat(fp.door.pos)));
+          /* Plans saved before v20261208c named rows past Z as [ \\ ] ^ _ ` a...
+             (charCode 65+row). Rename those cells/links to AA, AB, ... */
+          function fpFixRowName(name) {
+            var m = /^(.)(\d*)$/.exec(String(name || ''));
+            if (!m) return String(name || '');
+            var code = m[1].charCodeAt(0);
+            if (code >= 91 && code <= 122) return fpRowLetter(code - 65) + m[2];
+            return String(name || '');
+          }
           if (fp.cells && typeof fp.cells === 'object') Object.keys(fp.cells).forEach(function (k) {
-            if (FP_TYPES.indexOf(fp.cells[k]) >= 0) plan.cells[k] = fp.cells[k];
+            if (FP_TYPES.indexOf(fp.cells[k]) >= 0) plan.cells[fpFixRowName(k)] = fp.cells[k];
           });
           if (Array.isArray(fp.links)) fp.links.forEach(function (pr) {
             if (Array.isArray(pr) && pr.length === 2) {
-              var la = String(pr[0]), lb = String(pr[1]);
+              var la = fpFixRowName(pr[0]), lb = fpFixRowName(pr[1]);
               if (la && lb && la !== lb) plan.links.push([la, lb]);
             }
           });
@@ -1660,10 +1669,13 @@
   }
   /* First-time plan for a room: racks land on their natural cell when their
      name fits the grid (B03 -> row B col 3); the rest fill row-major order. */
-  function fpCreatePlan(room, cols, rows) {
+  function fpCreatePlan(room, cols, rows, door) {
     cols = Math.max(1, Math.min(100, parseInt(cols, 10) || 12));
     rows = Math.max(1, Math.min(100, parseInt(rows, 10) || 4));
     var plan = { cols: cols, rows: rows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
+    if (door && ['bottom', 'top', 'left', 'right'].indexOf(door.wall) >= 0 && isFinite(parseFloat(door.pos))) {
+      plan.door = { wall: door.wall, pos: Math.max(0.05, Math.min(0.95, parseFloat(door.pos))) };
+    }
     var placed = {};
     (room.racks || []).forEach(function (rk) {
       var m = /^([A-Za-z]+)(\d+)$/.exec(String(rk.name || '').trim());
