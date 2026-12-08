@@ -131,6 +131,9 @@ var S = {
   tokenClient: null,
   screen: { name: 'boot' },   // current screen descriptor
   roomSel: {},                // room screen: rackName -> true
+  fpView: 'plan',             // room screen: 'plan' (floor plan, default) | 'racks'
+  fpSel: {},                  // floor plan: cellName -> true
+  fpAnchor: null,             // floor plan: anchor cell for Shift-range select
   pq: null,                   // port query state
   pushTimer: null, retryTimer: null, retryAttempt: 0,
   selectedCardId: null,
@@ -1132,6 +1135,9 @@ function enterRoom(pid, roomId) {
   if (!S.store.projects.some(function (p) { return p.id === pid; })) return;
   S.store.activeId = pid;
   S.roomSel = {};
+  S.fpView = 'plan';
+  S.fpSel = {};
+  S.fpAnchor = null;
   saveStore();
   renderRoom(roomId);
 }
@@ -1698,13 +1704,15 @@ function boardNewProject() {
   }
   function showChoice() {
     var box = openModal(modalHead(t('webNewBtn'))
-      + '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">'
+      + '<div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:10px">'
       + '<div class="card" id="nwChoiceImport"><span class="ttl">' + esc(t('webImportFileBtn')) + '</span><div class="meta">' + esc(t('webNewImportHint')) + '</div></div>'
       + '<div class="card" id="nwChoiceManual"><span class="ttl">' + esc(t('webNewManual')) + '</span><div class="meta">' + esc(t('webNewManualHint')) + '</div></div>'
+      + '<div class="card" id="nwChoiceShikra"><span class="ttl">' + esc(t('webNewShikra')) + '</span><div class="meta">' + esc(t('webNewShikraHint')) + '</div></div>'
       + '</div>'
       + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button></div>');
     box.querySelector('#nwChoiceImport').addEventListener('click', showImport);
     box.querySelector('#nwChoiceManual').addEventListener('click', showManual);
+    box.querySelector('#nwChoiceShikra').addEventListener('click', showShikra);
   }
   function wireProjSite(box, afterSite) {
     function curProj() {
@@ -1818,12 +1826,515 @@ function boardNewProject() {
       } else room = C.roomById(d, roomSel.value);
       if (!room) { toast(t('webNewLevel'), true); return; }
       saveStore();
-      closeModal();
-      enterRoom(chain.project.id, room.id);
+      openManualForm(chain.project, chain.site, room);
+    });
+  }
+  /* Shikra: step 1 — project/site chain + total count, then the group form. */
+  function showShikra() {
+    var box = openModal(modalHead(t('webNewBtn') + ' · ' + t('webNewShikra'))
+      + projSiteRows()
+      + '<div class="frow"><label>' + esc(t('shkTotal')) + '</label><input type="number" min="1" value="20" class="inp" id="nwShkTotal"></div>'
+      + '<div class="mfoot"><button type="button" class="btn ghost" id="nwBack">' + esc(t('back')) + '</button>'
+      + '<button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+      + '<span class="spacer"></span>'
+      + '<button type="button" class="btn" id="nwOk">' + esc(t('ok')) + '</button></div>');
+    var curProj = wireProjSite(box, null);
+    box.querySelector('#nwBack').addEventListener('click', showChoice);
+    box.querySelector('#nwOk').addEventListener('click', function () {
+      var chain = resolveProjSite(box, curProj);
+      if (!chain) { toast(t('webNewLevel'), true); return; }
+      var total = Math.max(1, parseInt(box.querySelector('#nwShkTotal').value, 10) || 0);
+      saveStore();
+      openShikraForm(chain.project, chain.site, total);
     });
   }
   showChoice();
 }
+/* ==================== manual input （手动输入） ==================== */
+var MAN = null; // live manual-editor state
+function openManualForm(project, site, room) {
+  var d = project.data;
+  var rooms = d.rooms.filter(function (r) { return r.siteId === site.id; });
+  var box = openModal(modalHead(t('webNewBtn') + ' · ' + t('webNewManual'))
+    + '<div class="frow"><label>' + esc(t('manStart')) + '</label><input type="text" class="inp" id="manStart" placeholder="A01"></div>'
+    + '<div class="frow"><label>' + esc(t('webLevelRoom')) + '</label><select class="inp" id="manRoomSel">'
+    + rooms.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === room.id ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('')
+    + '<option value="__new__">' + esc(t('webNewLevel')) + '</option></select>'
+    + '<input type="text" id="manRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+    + '<div class="frow"><label>' + esc(t('manTotal')) + '</label><input type="number" min="1" value="5" class="inp" id="manTotal"></div>'
+    + '<div class="frow"><label>' + esc(t('manDate')) + '</label><input type="date" class="inp" id="manDate" value="' + esc(C.today()) + '"></div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<span class="spacer"></span>'
+    + '<button type="button" class="btn" id="manGen">' + esc(t('manGenList')) + '</button></div>');
+  box.querySelector('#manRoomSel').addEventListener('change', function () {
+    box.querySelector('#manRoomName').style.display = this.value === '__new__' ? '' : 'none';
+  });
+  box.querySelector('#manGen').addEventListener('click', function () {
+    var roomSel = box.querySelector('#manRoomSel');
+    var rm;
+    if (roomSel.value === '__new__') {
+      var rn = box.querySelector('#manRoomName').value.trim();
+      if (!rn) { toast(t('webNewLevel'), true); return; }
+      rm = d.rooms.filter(function (r) { return r.name === rn && r.siteId === site.id; })[0] || C.addRoom(d, rn, '', 48, '', site.id);
+    } else rm = C.roomById(d, roomSel.value);
+    if (!rm) { toast(t('webNewLevel'), true); return; }
+    var start = box.querySelector('#manStart').value.trim() || 'A01';
+    var total = Math.max(1, parseInt(box.querySelector('#manTotal').value, 10) || 1);
+    var date = box.querySelector('#manDate').value || C.today();
+    saveStore();
+    var firstModel = (d.lib[0] && d.lib[0].model) || '';
+    var rows = [];
+    for (var i = 0; i < total; i++) rows.push({ rack: C.rackNameAt(start, i), ru: '1', model: firstModel });
+    openManualEditor({ project: project, site: site, room: rm, d: d, total: total, date: date, rows: rows, openDrop: null, libAddOpen: false, exceedPrompted: 0, detailRow: -1 });
+  });
+}
+function manItems() {
+  var items = [];
+  MAN.rows.forEach(function (row, ri) {
+    C.parseRuList(row.ru).forEach(function (ru) {
+      items.push({ rack: row.rack, ru: ru, u: C.libU(MAN.d, row.model) || 1, model: row.model, row: ri });
+    });
+  });
+  return items;
+}
+function manConflicts() { return C.checkManualConflicts(MAN.room, manItems()); }
+function manModelLabel(model) {
+  var u = C.libU(MAN.d, model) || 1, ty = C.libType(MAN.d, model);
+  return esc(model) + ' <span class="muted-sm">' + esc(C.modelDisplay(u, ty)) + '</span>';
+}
+function manLibGroups() {
+  var order = ['GPU', 'CPU', 'Switch', 'BMC', '其他'];
+  var groups = {};
+  (MAN.d.lib || []).forEach(function (e) {
+    var ty = e.type || '其他';
+    (groups[ty] = groups[ty] || []).push(e);
+  });
+  return order.concat(Object.keys(groups).filter(function (k) { return order.indexOf(k) < 0; }))
+    .filter(function (k) { return groups[k]; }).map(function (k) { return { type: k, items: groups[k] }; });
+}
+function renderManEditor() {
+  var conflicts = manConflicts();
+  var items = manItems();
+  var count = items.length;
+  var byRow = {};
+  conflicts.forEach(function (cf) { (byRow[cf.row] = byRow[cf.row] || []).push(cf); });
+  var html = modalHead(t('webNewBtn') + ' · ' + t('webNewManual'))
+    + '<div class="man-top"><span id="manCount">' + esc(t('manEntered', { n: count, total: MAN.total })) + '</span>'
+    + '<span id="manBadge" class="man-badge' + (conflicts.length ? ' bad' : ' ok') + '">' + esc(t('manConflict', { n: conflicts.length })) + '</span>'
+    + '<span class="small">' + esc(MAN.room.name) + ' · ' + esc(MAN.date) + '</span></div>'
+    + '<div class="man-scroll"><table class="tbl man-tbl"><thead><tr><th>' + esc(t('manStart')) + '</th><th>' + esc(t('manRu')) + '</th><th>' + esc(t('manModel')) + '</th></tr></thead><tbody id="manBody">';
+  MAN.rows.forEach(function (row, i) {
+    var bad = !!byRow[i];
+    var drop = '';
+    if (MAN.openDrop === i) {
+      drop = '<div class="man-drop">';
+      manLibGroups().forEach(function (g) {
+        drop += '<div class="man-drop-type">' + esc(g.type) + '</div>';
+        g.items.forEach(function (e) {
+          drop += '<button type="button" class="man-drop-opt" data-model="' + esc(e.model) + '">' + esc(e.model) + ' <span class="muted-sm">' + esc(C.modelDisplay(e.u, e.type || '')) + '</span></button>';
+        });
+      });
+      drop += '</div>';
+    }
+    html += '<tr data-row="' + i + '"' + (bad ? ' class="conflict"' : '') + '>'
+      + '<td><input type="text" class="inp man-rack" data-i="' + i + '" value="' + esc(row.rack) + '"></td>'
+      + '<td><input type="text" class="inp man-ru' + (bad ? ' conflict' : '') + '" data-i="' + i + '" value="' + esc(row.ru) + '"></td>'
+      + '<td><div class="man-model-wrap"><button type="button" class="btn ghost sm man-model-btn" data-i="' + i + '">' + (row.model ? manModelLabel(row.model) : esc(t('manNoModel'))) + ' ▾</button>' + drop + '</div>'
+      + (bad ? ' <span class="man-conflict-tag">⚠ ' + esc(t('manConflict', { n: byRow[i].length })) + '</span>' : '') + '</td></tr>';
+  });
+  html += '</tbody></table></div>'
+    + (MAN.openDrop !== null ? '<div class="man-dropback" id="manDropback"></div>' : '')
+    + '<div id="manDetail" class="man-detail"' + (MAN.detailRow < 0 ? ' hidden' : '') + '></div>'
+    + '<h3 class="man-lib-head">' + esc(t('manLib')) + '<button type="button" class="btn ghost sm" id="manAddModelBtn" style="float:right">' + esc(t('manAddModel')) + '</button></h3>'
+    + '<div id="manAddForm" class="man-addform"' + (MAN.libAddOpen ? '' : ' hidden') + '>'
+    + '<div class="frow"><label>' + esc(t('manFullModel')) + '</label><input type="text" class="inp" id="manNewModel"></div>'
+    + '<div class="frow"><label>' + esc(t('manU')) + '</label><input type="number" min="1" value="2" class="inp" id="manNewU"></div>'
+    + '<div class="frow"><label>' + esc(t('manType')) + '</label><select class="inp" id="manNewType">'
+    + C.MODEL_TYPES.map(function (ty) { return '<option value="' + esc(ty) + '">' + esc(ty) + '</option>'; }).join('')
+    + '<option value="其他">' + esc(t('manTypeOther')) + '</option></select></div>'
+    + '<button type="button" class="btn sm" id="manSaveModelBtn">' + esc(t('manAddModel')) + '</button></div>'
+    + '<div class="man-lib">' + manLibGroups().map(function (g) {
+      return '<div class="man-lib-type">' + esc(g.type) + '</div>' + g.items.map(function (e) {
+        return '<div class="man-lib-item">' + esc(e.model) + ' <span class="muted-sm">' + esc(C.modelDisplay(e.u, e.type || '')) + '</span></div>';
+      }).join('');
+    }).join('') + '</div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<span class="spacer"></span>'
+    + '<button type="button" class="btn" id="manSave">' + esc(t('saveBtn')) + '</button></div>';
+  var box = openModal(html, true);
+  if (MAN.detailRow >= 0) manShowDetail();
+  wireManEditor(box);
+}
+function manLiveUpdate() {
+  /* Live count + conflict badge + row highlighting, WITHOUT rebuilding the
+     table — the cursor stays where the user is typing. */
+  var conflicts = manConflicts();
+  var count = manItems().length;
+  var cEl = document.querySelector('#manCount');
+  if (cEl) cEl.textContent = t('manEntered', { n: count, total: MAN.total });
+  var bEl = document.querySelector('#manBadge');
+  if (bEl) {
+    bEl.textContent = t('manConflict', { n: conflicts.length });
+    bEl.className = 'man-badge' + (conflicts.length ? ' bad' : ' ok');
+  }
+  var byRow = {};
+  conflicts.forEach(function (cf) { (byRow[cf.row] = byRow[cf.row] || []).push(cf); });
+  document.querySelectorAll('#manBody tr[data-row]').forEach(function (tr) {
+    var i = parseInt(tr.getAttribute('data-row'), 10);
+    var bad = !!byRow[i];
+    tr.classList.toggle('conflict', bad);
+    var ru = tr.querySelector('.man-ru');
+    if (ru) ru.classList.toggle('conflict', bad);
+  });
+  if (count > MAN.total && MAN.exceedPrompted !== count) {
+    MAN.exceedPrompted = count;
+    manExceedPrompt(count);
+  } else if (count <= MAN.total) {
+    MAN.exceedPrompted = 0;
+  }
+}
+function manExceedPrompt(count) {
+  var excess = count - MAN.total;
+  var box = openModal(modalHead(t('manTotal'))
+    + '<p>' + esc(t('manTotalAsk', { n: count, total: MAN.total })) + '</p>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" id="manKeep">' + esc(t('manKeepTotal')) + '</button>'
+    + '<button type="button" class="btn" id="manChange">' + esc(t('manChangeTotal', { n: count })) + '</button></div>');
+  box.querySelector('#manChange').addEventListener('click', function () {
+    MAN.total = count;
+    renderManEditor();
+  });
+  box.querySelector('#manKeep').addEventListener('click', function () {
+    var box2 = openModal(modalHead(t('manTotal'))
+      + '<p>' + esc(t('manDeleteExcess', { n: excess, total: MAN.total })) + '</p>'
+      + '<div class="mfoot"><button type="button" class="btn ghost" id="manSelfDel">' + esc(t('manSelfDelete')) + '</button>'
+      + '<button type="button" class="btn" id="manDelEx">' + esc(t('manDeleteExcessBtn', { n: excess })) + '</button></div>');
+    box2.querySelector('#manSelfDel').addEventListener('click', function () { renderManEditor(); });
+    box2.querySelector('#manDelEx').addEventListener('click', function () {
+      var left = excess;
+      for (var i = MAN.rows.length - 1; i >= 0 && left > 0; i--) {
+        var parts = C.parseRuList(MAN.rows[i].ru);
+        while (parts.length && left > 0) { parts.pop(); left--; }
+        MAN.rows[i].ru = parts.join(' ');
+      }
+      renderManEditor();
+    });
+  });
+}
+function manShowDetail() {
+  var host = document.querySelector('#manDetail');
+  if (!host || MAN.detailRow < 0) return;
+  var row = MAN.rows[MAN.detailRow];
+  var conflicts = manConflicts().filter(function (cf) { return cf.row === MAN.detailRow; });
+  if (!conflicts.length || !row) { host.hidden = true; return; }
+  var cf = conflicts[0];
+  var html;
+  if (cf.kind === 'saved' && cf.existing) {
+    var ex = cf.existing;
+    html = '<b>' + esc(t('manOrigTitle')) + '</b> — ' + esc(MAN.room.name) + ' · ' + esc(row.rack) + ' · RU' + ex.ru + '–' + (ex.ru + ex.u - 1)
+      + '<br>' + esc(ex.model) + ' (' + ex.u + 'U) · ' + esc(t('manDate')) + ' ' + esc(ex.installDate || '')
+      + '<br>Eth0: ' + esc(ex.eth0 || '—') + ' · Eth1: ' + esc(ex.eth1 || '—') + ' · BMC: ' + esc(ex.bmc || '—')
+      + '<br>PSU1: ' + esc(ex.psu1 || '—') + ' · PSU2: ' + esc(ex.psu2 || '—');
+    if (cf.sameModel) html += '<br><span style="color:var(--accent-dark);font-weight:700">' + esc(t('manSameOverwrite')) + '</span>';
+    else html += '<br><span style="color:var(--danger);font-weight:700">' + esc(t('manBlocked')) + '</span>';
+  } else {
+    html = '<b>' + esc(t('manOrigNone')) + '</b><br>' + esc(row.rack) + ' · RU' + cf.from + '–' + cf.to + ' — ' + esc(t('manBlocked'));
+  }
+  host.innerHTML = html;
+  host.hidden = false;
+}
+function wireManEditor(box) {
+  box.querySelectorAll('.man-rack').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      var i = parseInt(inp.getAttribute('data-i'), 10);
+      var names = MAN.rows.map(function (r) { return r.rack; });
+      var res = C.resequenceRackNames(names, i, inp.value);
+      res.forEach(function (nm, j) { MAN.rows[j].rack = nm; });
+      MAN.openDrop = null;
+      renderManEditor();
+    });
+  });
+  box.querySelectorAll('.man-ru').forEach(function (inp) {
+    inp.addEventListener('input', function () {
+      var i = parseInt(inp.getAttribute('data-i'), 10);
+      MAN.rows[i].ru = inp.value;
+      manLiveUpdate();
+    });
+  });
+  box.querySelectorAll('.man-model-btn').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var i = parseInt(btn.getAttribute('data-i'), 10);
+      MAN.openDrop = MAN.openDrop === i ? null : i;
+      renderManEditor();
+    });
+  });
+  box.querySelectorAll('.man-drop-opt').forEach(function (opt) {
+    opt.addEventListener('click', function () {
+      var row = opt.closest('tr');
+      var i = parseInt(row.getAttribute('data-row'), 10);
+      MAN.rows[i].model = opt.getAttribute('data-model');
+      MAN.openDrop = null;
+      renderManEditor();
+    });
+  });
+  var back = box.querySelector('#manDropback');
+  if (back) back.addEventListener('click', function () { MAN.openDrop = null; renderManEditor(); });
+  box.querySelectorAll('#manBody tr[data-row]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) {
+      if (e.target.closest('input') || e.target.closest('button')) return;
+      var i = parseInt(tr.getAttribute('data-row'), 10);
+      if (!tr.classList.contains('conflict')) return;
+      MAN.detailRow = i;
+      manShowDetail();
+    });
+  });
+  box.querySelector('#manAddModelBtn').addEventListener('click', function () {
+    MAN.libAddOpen = !MAN.libAddOpen;
+    renderManEditor();
+  });
+  var saveModelBtn = box.querySelector('#manSaveModelBtn');
+  if (saveModelBtn) saveModelBtn.addEventListener('click', function () {
+    var model = box.querySelector('#manNewModel').value.trim();
+    var u = Math.max(1, parseInt(box.querySelector('#manNewU').value, 10) || 1);
+    var ty = box.querySelector('#manNewType').value;
+    if (!model) { toast(t('manFullModel'), true); return; }
+    C.libRemember(MAN.d, model, u, 'manual', ty);
+    saveStore();
+    MAN.libAddOpen = false;
+    renderManEditor();
+  });
+  box.querySelector('#manSave').addEventListener('click', manSave);
+}
+function manSave() {
+  var items = manItems();
+  var missing = items.filter(function (it) { return !it.model; });
+  if (missing.length) { toast(t('manNoModel'), true); return; }
+  var conflicts = manConflicts();
+  var blocked = conflicts.filter(function (cf) { return cf.kind === 'within' || (cf.kind === 'saved' && !cf.sameModel); });
+  if (blocked.length) {
+    var first = blocked[0];
+    MAN.detailRow = first.row;
+    toast(t('manBlocked'), true);
+    renderManEditor();
+    return;
+  }
+  var d = MAN.d, room = MAN.room;
+  var batch = ++d.batchSeq;
+  items.forEach(function (it) {
+    var rack = C.findRack(room, it.rack) || C.addRack(room, it.rack);
+    /* Same model overlapping the saved device: overwrite it with the new
+       time, keeping the saved ports. (Blocked earlier if a different model
+       occupies the range, so any overlap left here is same-model.) */
+    var existing = C.overlap(rack, it.ru, it.u);
+    if (existing && existing.model === it.model) {
+      Object.assign(existing, C.normalizeDevice({
+        id: existing.id, model: it.model, ru: it.ru, u: it.u, installDate: MAN.date,
+        doneAt: existing.doneAt, team: existing.team || '', port: existing.port || '',
+        batch: batch, eth0: existing.eth0, eth1: existing.eth1, bmc: existing.bmc,
+        psu1: existing.psu1, psu2: existing.psu2, extra: existing.extra || {}
+      }));
+      return;
+    }
+    if (existing) return; /* safety net: different model — never add over it */
+    var ndv = C.addDevice(d, rack, { model: it.model, ru: it.ru, u: it.u }, batch);
+    ndv.installDate = MAN.date;
+    C.libRemember(d, it.model, it.u, 'manual', C.libType(d, it.model));
+  });
+  syncFloorPlanAfterImport(room);
+  saveStore();
+  closeModal();
+  MAN = null;
+  toast(t('manSaved', { n: items.length }));
+  rerender();
+}
+function openManualEditor(M) { MAN = M; renderManEditor(); }
+
+/* ==================== Shikra Rack ==================== */
+var SHK = null; // live Shikra state
+function openShikraForm(project, site, total) {
+  var d = project.data;
+  var rooms = d.rooms.filter(function (r) { return r.siteId === site.id; });
+  var box = openModal(modalHead(t('webNewBtn') + ' · ' + t('webNewShikra'))
+    + '<div class="frow"><label>' + esc(t('shkStart')) + '</label><input type="text" class="inp" id="shkStart" placeholder="M2"></div>'
+    + '<div class="frow"><label>' + esc(t('webLevelRoom')) + '</label><select class="inp" id="shkRoomSel">'
+    + rooms.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('')
+    + '<option value="__new__">' + esc(t('webNewLevel')) + '</option></select>'
+    + '<input type="text" id="shkRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
+    + '<div class="frow"><label>' + esc(t('shkSetSize')) + '</label><input type="number" min="1" value="5" class="inp" id="shkSize"></div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<span class="spacer"></span>'
+    + '<button type="button" class="btn" id="shkGen">' + esc(t('shkGenGroups')) + '</button></div>');
+  box.querySelector('#shkRoomSel').addEventListener('change', function () {
+    box.querySelector('#shkRoomName').style.display = this.value === '__new__' ? '' : 'none';
+  });
+  box.querySelector('#shkGen').addEventListener('click', function () {
+    var roomSel = box.querySelector('#shkRoomSel');
+    var rm;
+    if (roomSel.value === '__new__') {
+      var rn = box.querySelector('#shkRoomName').value.trim();
+      if (!rn) { toast(t('webNewLevel'), true); return; }
+      rm = d.rooms.filter(function (r) { return r.name === rn && r.siteId === site.id; })[0] || C.addRoom(d, rn, '', 48, '', site.id);
+    } else rm = C.roomById(d, roomSel.value);
+    if (!rm) { toast(t('webNewLevel'), true); return; }
+    var start = box.querySelector('#shkStart').value.trim() || 'M2';
+    var size = Math.max(1, parseInt(box.querySelector('#shkSize').value, 10) || 5);
+    saveStore();
+    var groups = C.shikraGroups(total, start, size).map(function (g) {
+      return { start: g.start, size: g.size, roomId: rm.id, marks: {} };
+    });
+    openShikraGroups({ project: project, site: site, room: rm, d: d, total: total, groups: groups, sel: {} });
+  });
+}
+function shkRoomsOptions(selId) {
+  var d = SHK.d;
+  return d.rooms.filter(function (r) { return r.siteId === SHK.site.id; })
+    .map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === selId ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
+}
+function renderShikraGroups() {
+  var html = modalHead(t('webNewBtn') + ' · ' + t('webNewShikra'))
+    + '<p class="hint">' + esc(t('shkTotalText', { n: SHK.total })) + '</p>'
+    + '<div id="shkGroups">';
+  SHK.groups.forEach(function (g, gi) {
+    html += '<div class="shk-group" data-gi="' + gi + '">'
+      + '<span class="shk-idx">' + (gi + 1) + '</span>'
+      + '<label>' + esc(t('shkStart')) + ' <input type="text" class="inp shk-start" data-gi="' + gi + '" value="' + esc(g.start) + '"></label>'
+      + '<label>' + esc(t('webLevelRoom')) + ' <select class="inp shk-room" data-gi="' + gi + '">' + shkRoomsOptions(g.roomId) + '</select></label>'
+      + '<label>' + esc(t('shkSetSize')) + ' <input type="number" min="1" class="inp shk-size" data-gi="' + gi + '" value="' + g.size + '"></label>'
+      + '<span class="shk-members"><span class="small">' + esc(t('shkMembers')) + '</span> '
+      + C.shikraRacks(g.start, g.size).map(function (nm) {
+        var mk = g.marks[nm] || {};
+        var tags = (mk.aoc ? ' AOC' : '') + (mk.bmc ? ' BMC' : '');
+        return '<button type="button" class="chip' + (SHK.sel[nm] ? ' sel' : '') + (tags ? ' marked' : '') + '" data-chip="' + esc(nm) + '" data-gi="' + gi + '">' + esc(nm) + (tags ? ' ·' + esc(tags) : '') + '</button>';
+      }).join('') + '</span></div>';
+  });
+  html += '</div>';
+  var selNames = Object.keys(SHK.sel).filter(function (k) { return SHK.sel[k]; });
+  if (selNames.length) {
+    var first = null;
+    SHK.groups.forEach(function (g) {
+      selNames.forEach(function (nm) { if (!first && g.marks[nm]) first = g.marks[nm]; });
+    });
+    first = first || {};
+    html += '<div class="shk-mark"><span class="small">' + esc(selNames.join('、')) + '</span> '
+      + '<button type="button" class="btn sm' + (first.aoc ? '' : ' ghost') + '" id="shkAocTgl">AOC' + (first.aoc ? ' ✓' : '') + '</button>'
+      + '<label class="small">RU <input type="number" min="1" class="inp shk-ru" id="shkAocRu" value="' + (first.aocRu || 47) + '"></label>'
+      + '<button type="button" class="btn sm' + (first.bmc ? '' : ' ghost') + '" id="shkBmcTgl">BMC' + (first.bmc ? ' ✓' : '') + '</button>'
+      + '<label class="small">RU <input type="number" min="1" class="inp shk-ru" id="shkBmcRu" value="' + (first.bmcRu || 45) + '"></label></div>';
+  }
+  html += '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<span class="spacer"></span>'
+    + '<button type="button" class="btn" id="shkSave">' + esc(t('saveBtn')) + '</button></div>';
+  var box = openModal(html, true);
+  box.querySelectorAll('.shk-start').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      var gi = parseInt(inp.getAttribute('data-gi'), 10);
+      SHK.groups[gi].start = inp.value.trim() || SHK.groups[gi].start;
+      shkRebalance(gi);
+      renderShikraGroups();
+    });
+  });
+  box.querySelectorAll('.shk-size').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      var gi = parseInt(inp.getAttribute('data-gi'), 10);
+      SHK.groups[gi].size = Math.max(1, parseInt(inp.value, 10) || 1);
+      shkRebalance(gi);
+      renderShikraGroups();
+    });
+  });
+  box.querySelectorAll('.shk-room').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      SHK.groups[parseInt(sel.getAttribute('data-gi'), 10)].roomId = sel.value;
+    });
+  });
+  box.querySelectorAll('[data-chip]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var nm = chip.getAttribute('data-chip');
+      if (SHK.sel[nm]) delete SHK.sel[nm]; else SHK.sel[nm] = true;
+      renderShikraGroups();
+    });
+  });
+  var aocTgl = box.querySelector('#shkAocTgl');
+  if (aocTgl) aocTgl.addEventListener('click', function () {
+    var on = !(SHK.groups.some(function (g) { return Object.keys(SHK.sel).some(function (nm) { return SHK.sel[nm] && g.marks[nm] && g.marks[nm].aoc; }); }));
+    var ru = parseInt(box.querySelector('#shkAocRu').value, 10) || 47;
+    shkSetMark('aoc', on, ru);
+  });
+  var bmcTgl = box.querySelector('#shkBmcTgl');
+  if (bmcTgl) bmcTgl.addEventListener('click', function () {
+    var on = !(SHK.groups.some(function (g) { return Object.keys(SHK.sel).some(function (nm) { return SHK.sel[nm] && g.marks[nm] && g.marks[nm].bmc; }); }));
+    var ru = parseInt(box.querySelector('#shkBmcRu').value, 10) || 45;
+    shkSetMark('bmc', on, ru);
+  });
+  ['shkAocRu', 'shkBmcRu'].forEach(function (id) {
+    var inp = box.querySelector('#' + id);
+    if (inp) inp.addEventListener('change', function () {
+      var key = id === 'shkAocRu' ? 'aoc' : 'bmc';
+      var ru = Math.max(1, parseInt(inp.value, 10) || (key === 'aoc' ? 47 : 45));
+      SHK.groups.forEach(function (g) {
+        Object.keys(SHK.sel).forEach(function (nm) {
+          if (SHK.sel[nm] && g.marks[nm] && g.marks[nm][key]) g.marks[nm][key + 'Ru'] = ru;
+        });
+      });
+      renderShikraGroups();
+    });
+  });
+  box.querySelector('#shkSave').addEventListener('click', shkSave);
+}
+/* Rebalance after editing group `gi`, keeping AOC/BMC marks by rack name
+   (a mark follows its rack when the group shifts) and rooms by start. */
+function shkRebalance(gi) {
+  var allMarks = {};
+  SHK.groups.forEach(function (g) {
+    Object.keys(g.marks || {}).forEach(function (nm) { allMarks[nm] = g.marks[nm]; });
+  });
+  var roomsByStart = {};
+  SHK.groups.forEach(function (g) { roomsByStart[g.start] = g.roomId; });
+  SHK.groups = C.rebalanceShikraGroups(SHK.groups, SHK.total, gi);
+  SHK.groups.forEach(function (g) {
+    g.marks = {};
+    C.shikraRacks(g.start, g.size).forEach(function (nm) { if (allMarks[nm]) g.marks[nm] = allMarks[nm]; });
+    g.roomId = roomsByStart[g.start] || SHK.room.id;
+  });
+}
+function shkSetMark(kind, on, ru) {
+  SHK.groups.forEach(function (g) {
+    C.shikraRacks(g.start, g.size).forEach(function (nm) {
+      if (!SHK.sel[nm]) return;
+      g.marks[nm] = g.marks[nm] || {};
+      g.marks[nm][kind] = on;
+      g.marks[nm][kind + 'Ru'] = ru;
+      if (!on) delete g.marks[nm][kind + 'Ru'];
+    });
+  });
+  renderShikraGroups();
+}
+function shkSave() {
+  var d = SHK.d, totalRacks = 0;
+  SHK.groups.forEach(function (g) {
+    var room = C.roomById(d, g.roomId) || SHK.room;
+    var members = C.shikraRacks(g.start, g.size);
+    members.forEach(function (nm) {
+      if (!C.findRack(room, nm)) C.addRack(room, nm);
+      room.setHints[nm] = g.size + 'RS';
+      if (room.floorPlan && room.floorPlan.cells && (nm in room.floorPlan.cells)) room.floorPlan.cells[nm] = 'shikra';
+    });
+    var aoc = [], bmc = [];
+    members.forEach(function (nm) {
+      var mk = g.marks[nm] || {};
+      if (mk.aoc) aoc.push({ rack: nm, ru: mk.aocRu || 47 });
+      if (mk.bmc) bmc.push({ rack: nm, ru: mk.bmcRu || 45 });
+    });
+    room.sets.push({ id: C.uid(), label: g.size + 'RS', size: g.size, members: members, aoc: aoc, bmc: bmc });
+    totalRacks += members.length;
+  });
+  saveStore();
+  closeModal();
+  toast(t('shkSaved', { n: totalRacks, m: SHK.groups.length }));
+  SHK = null;
+  rerender();
+}
+function openShikraGroups(S) { SHK = S; renderShikraGroups(); }
+
 function boardRenameProject(id) {
   var p = S.store.projects.filter(function (x) { return x.id === id; })[0];
   if (!p) return;
@@ -2150,7 +2661,10 @@ function renderRoom(roomId) {
     + '<button type="button" class="btn ghost" id="rmSets">' + esc(t('webSetsEdit')) + '</button>'
     + '<button type="button" class="btn" id="rmAddRack">' + esc(t('webAddRack')) + '</button></div>'
     + '<div class="conflict-line">' + esc(t('elevConflictCountLine', { n: cc })).replace(esc(String(cc)), '<span class="n" id="conflictN">' + esc(String(cc)) + '</span>') + '</div>'
-    + '<h3>' + esc(t('webSelRacks')) + '</h3><div class="rack-grid">';
+    + '<div class="fp-tabs"><button type="button" class="btn sm" id="fpTabPlan">' + esc(t('fpPlan')) + '</button>'
+    + '<button type="button" class="btn ghost sm" id="fpTabRacks">' + esc(t('fpRacks')) + '</button></div>'
+    + '<div id="fpSection"></div>'
+    + '<div id="rackSection" hidden><h3>' + esc(t('webSelRacks')) + '</h3><div class="rack-grid">';
   var emittedSets = {};
   var RACK_ST_KEY = { new: 'webRackStNew', undone: 'webRackStUndone', done: 'webRackStDone' };
   var RACK_ST_BG = { new: '#5fb878', undone: '#d9f2e0', done: '#eceff1' };
@@ -2186,8 +2700,22 @@ function renderRoom(roomId) {
     + '<button type="button" class="btn ghost" id="rmDoneAll">' + esc(t('webDoneAllRoom')) + '</button>'
     + '<button type="button" class="btn ghost" id="rmDoneSel">' + esc(t('webDoneSelected')) + '</button>'
     + '<button type="button" class="btn ghost" id="rmCancelSel">' + esc(t('cancel')) + '</button>'
-    + '<button type="button" class="btn fixed-accent" id="rmApply">' + esc(t('webApply')) + '</button></div>';
+    + '<button type="button" class="btn fixed-accent" id="rmApply">' + esc(t('webApply')) + '</button></div></div>';
   $('screen').innerHTML = html;
+
+  /* Room view tabs: floor plan is the default view; the rack list stays
+     as the secondary view (its rack cells + selbar keep working). */
+  function showFpTab(which) {
+    S.fpView = which;
+    $('fpSection').hidden = which !== 'plan';
+    $('rackSection').hidden = which !== 'racks';
+    $('fpTabPlan').className = 'btn sm' + (which === 'plan' ? '' : ' ghost');
+    $('fpTabRacks').className = 'btn sm' + (which === 'racks' ? '' : ' ghost');
+  }
+  $('fpTabPlan').addEventListener('click', function () { showFpTab('plan'); });
+  $('fpTabRacks').addEventListener('click', function () { showFpTab('racks'); });
+  renderFpSection(room);
+  showFpTab(S.fpView || 'plan');
 
   $('screen').querySelector('[data-nav="board"]').addEventListener('click', renderBoard);
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
@@ -2262,6 +2790,263 @@ function renderRoom(roomId) {
     openFloatWin(room, names);
   });
 }
+/* ==================== floor plan （平面图） ==================== */
+var FP_TYPE_KEY = { rack: 'fpRack', shikra: 'fpShikra', switch: 'fpSwitch', mixed: 'fpMixed', idf: 'fpIdf', empty: 'fpEmpty', none: 'fpNone' };
+function fpCellType(plan, name) { return (plan.cells && plan.cells[name]) || 'empty'; }
+function fpDoorStyle(door) {
+  var p = Math.round((door.pos || 0.28) * 100);
+  if (door.wall === 'top') return 'top:0;left:' + p + '%;transform:translateX(-50%)';
+  if (door.wall === 'left') return 'left:0;top:' + p + '%;transform:translateY(-50%)';
+  if (door.wall === 'right') return 'right:0;top:' + p + '%;transform:translateY(-50%)';
+  return 'bottom:0;left:' + p + '%;transform:translateX(-50%)';
+}
+function renderFpSection(room) {
+  var host = $('fpSection');
+  if (!host) return;
+  var plan = room.floorPlan;
+  if (!plan) {
+    if (isRO()) { host.innerHTML = '<p class="hint">' + esc(t('elevRoomEmpty')) + '</p>'; return; }
+    host.innerHTML = '<div class="fp-setup"><h3>' + esc(t('fpSetupTitle')) + '</h3>'
+      + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="40" value="12" class="inp" id="fpCols"></div>'
+      + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="40" value="4" class="inp" id="fpRows"></div>'
+      + '<button type="button" class="btn" id="fpCreate">' + esc(t('fpCreate')) + '</button></div>';
+    host.querySelector('#fpCreate').addEventListener('click', function () {
+      var cols = Math.max(1, Math.min(40, parseInt(host.querySelector('#fpCols').value, 10) || 12));
+      var rows = Math.max(1, Math.min(40, parseInt(host.querySelector('#fpRows').value, 10) || 4));
+      room.floorPlan = C.fpCreatePlan(room, cols, rows);
+      saveStore();
+      renderRoom(room.id);
+    });
+    return;
+  }
+  var linkedRows = {};
+  (plan.links || []).forEach(function (pr) { linkedRows[pr[0]] = pr[1]; linkedRows[pr[1]] = pr[0]; });
+  var html = '<div class="fp-toolbar">'
+    + '<span class="small">' + esc(t('fpDoor')) + '</span>'
+    + [['fpDoorBL', 'bottom', 0.15], ['fpDoorBC', 'bottom', 0.5], ['fpDoorBR', 'bottom', 0.85], ['fpDoorLC', 'left', 0.5], ['fpDoorRC', 'right', 0.5]].map(function (p) {
+      return '<button type="button" class="btn ghost sm fp-door-preset" data-wall="' + p[1] + '" data-pos="' + p[2] + '">' + esc(t(p[0])) + '</button>';
+    }).join('') + '</div>'
+    + '<div class="fp-wrap" id="fpWrap">'
+    + '<div class="fp-door" id="fpDoor" style="' + fpDoorStyle(plan.door) + '">' + esc(t('fpDoor')) + '</div>';
+  for (var r = 0; r < plan.rows; r++) {
+    var letter = C.fpRowLetter(r);
+    var pairWith = linkedRows[letter];
+    if (pairWith && pairWith < letter) continue; /* second row of a linked pair: rendered with the first */
+    var rowsInGroup = [letter];
+    if (pairWith) rowsInGroup.push(pairWith);
+    var frameOpen = rowsInGroup.length === 2;
+    if (frameOpen) html += '<div class="fp-linkframe"><div class="fp-linktag">' + esc(t('fpLinked', { a: rowsInGroup[0], b: rowsInGroup[1] })) + ' <button type="button" data-unlink="' + esc(rowsInGroup[0] + '|' + rowsInGroup[1]) + '">✕</button></div>';
+    rowsInGroup.forEach(function (ltr) {
+      var ri = ltr.charCodeAt(0) - 65;
+      html += '<div class="fp-row" data-row="' + esc(ltr) + '">'
+        + '<div class="fp-rowlabel" draggable="true" data-rowlabel="' + esc(ltr) + '">' + esc(ltr) + '</div>';
+      for (var c = 0; c < plan.cols; c++) {
+        var nm = C.fpCellName(ri, c);
+        var ty = fpCellType(plan, nm);
+        html += '<div class="fp-cell fp-' + ty + (S.fpSel[nm] ? ' sel' : '') + '" data-cell="' + esc(nm) + '" data-type="' + ty + '">'
+          + '<span class="fp-name">' + esc(nm) + '</span>' + (ty === 'none' ? '<span class="fp-x">×</span>' : '') + '</div>';
+      }
+      html += '</div>';
+    });
+    if (frameOpen) html += '</div>';
+  }
+  html += '<div class="fp-menu" id="fpMenu" hidden></div>'
+    + '</div>'
+    + '<div class="fp-batch" id="fpBatch" hidden>'
+    + '<span class="small" id="fpBatchCount"></span>'
+    + ['empty', 'idf', 'rack', 'shikra', 'switch', 'none'].map(function (ty) {
+      return '<button type="button" class="btn ghost sm" data-fptype="' + ty + '">' + esc(t(FP_TYPE_KEY[ty])) + '</button>';
+    }).join('')
+    + '<button type="button" class="btn ghost sm" id="fpCancelSel">' + esc(t('fpCancelSel')) + '</button>'
+    + '<button type="button" class="btn sm" id="fpGenElev">' + esc(t('fpGenElev')) + '</button></div>';
+  host.innerHTML = html;
+  wireFpSection(room, plan);
+}
+function fpSelCount() { return Object.keys(S.fpSel).filter(function (k) { return S.fpSel[k]; }).length; }
+function fpRefreshSel() {
+  document.querySelectorAll('#fpWrap .fp-cell').forEach(function (cell) {
+    cell.classList.toggle('sel', !!S.fpSel[cell.getAttribute('data-cell')]);
+  });
+  var batch = $('fpBatch');
+  if (!batch) return;
+  var n = fpSelCount();
+  batch.hidden = n < 2;
+  var cnt = $('fpBatchCount');
+  if (cnt) cnt.textContent = t('webSelectedRacks', { n: n });
+}
+function fpSetCellType(room, plan, name, type) {
+  plan.cells[name] = type;
+  saveStore();
+  renderRoom(room.id);
+}
+function wireFpSection(room, plan) {
+  var wrap = $('fpWrap');
+  if (!wrap) return;
+  var ro = isRO();
+  /* Door presets + drag (drag snaps to the nearest wall on release). */
+  wrap.parentElement.querySelectorAll('.fp-door-preset').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (ro) return;
+      plan.door = { wall: b.getAttribute('data-wall'), pos: parseFloat(b.getAttribute('data-pos')) };
+      saveStore();
+      renderRoom(room.id);
+    });
+  });
+  var door = $('fpDoor');
+  if (door && !ro && window.PointerEvent) {
+    door.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      door.setPointerCapture(e.pointerId);
+      var rect = wrap.getBoundingClientRect();
+      function move(ev) {
+        var x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        var snapped = C.fpSnapDoor(rect.width, rect.height, x, y);
+        door.style.cssText = fpDoorStyle(snapped);
+      }
+      function up(ev) {
+        door.removeEventListener('pointermove', move);
+        door.removeEventListener('pointerup', up);
+        var x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        plan.door = C.fpSnapDoor(rect.width, rect.height, x, y);
+        saveStore();
+        renderRoom(room.id);
+      }
+      door.addEventListener('pointermove', move);
+      door.addEventListener('pointerup', up);
+    });
+  }
+  /* Link rows: drag one row label onto an adjacent row label. */
+  wrap.querySelectorAll('.fp-rowlabel').forEach(function (label) {
+    label.addEventListener('dragstart', function (e) {
+      e.dataTransfer.setData('text/fp-row', label.getAttribute('data-rowlabel'));
+    });
+    label.addEventListener('dragover', function (e) { if (!ro) e.preventDefault(); });
+    label.addEventListener('drop', function (e) {
+      if (ro) return;
+      e.preventDefault();
+      var from = e.dataTransfer.getData('text/fp-row');
+      var to = label.getAttribute('data-rowlabel');
+      if (!from || from === to) return;
+      var fi = from.charCodeAt(0) - 65, ti = to.charCodeAt(0) - 65;
+      if (Math.abs(fi - ti) !== 1) return;
+      var used = {};
+      (plan.links || []).forEach(function (pr) { used[pr[0]] = 1; used[pr[1]] = 1; });
+      if (used[from] || used[to]) return;
+      var pairs = C.fpAutoPairs(plan.rows, [fi, ti]);
+      pairs.forEach(function (pr) {
+        var a = C.fpRowLetter(pr[0]), b = C.fpRowLetter(pr[1]);
+        if (!plan.links.some(function (x) { return (x[0] === a && x[1] === b) || (x[0] === b && x[1] === a); })) plan.links.push([a, b]);
+      });
+      saveStore();
+      renderRoom(room.id);
+    });
+  });
+  wrap.querySelectorAll('[data-unlink]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (ro) return;
+      var parts = b.getAttribute('data-unlink').split('|');
+      plan.links = (plan.links || []).filter(function (pr) {
+        return !((pr[0] === parts[0] && pr[1] === parts[1]) || (pr[0] === parts[1] && pr[1] === parts[0]));
+      });
+      saveStore();
+      renderRoom(room.id);
+    });
+  });
+  /* Cell click: single / Ctrl-toggle / Shift-range (Excel-style). */
+  wrap.querySelectorAll('.fp-cell').forEach(function (cell) {
+    cell.addEventListener('click', function (e) {
+      var name = cell.getAttribute('data-cell');
+      var ty = fpCellType(plan, name);
+      var isRack = C.fpIsRackCell(ty);
+      if (e.ctrlKey || e.metaKey) {
+        if (!isRack) { toast(t('fpCannotMulti'), true); return; }
+        if (S.fpSel[name]) delete S.fpSel[name]; else S.fpSel[name] = true;
+        S.fpAnchor = name;
+      } else if (e.shiftKey && S.fpAnchor) {
+        if (!isRack) { toast(t('fpCannotMulti'), true); return; }
+        var a = S.fpAnchor, b = name;
+        var aR = a.charCodeAt(0) - 65, bR = b.charCodeAt(0) - 65;
+        var aC = parseInt(a.slice(1), 10), bC = parseInt(b.slice(1), 10);
+        var r0 = Math.min(aR, bR), r1 = Math.max(aR, bR), c0 = Math.min(aC, bC), c1 = Math.max(aC, bC);
+        for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+          var nm = C.fpCellName(r, c - 1);
+          if (C.fpIsRackCell(fpCellType(plan, nm))) S.fpSel[nm] = true;
+        }
+      } else {
+        S.fpSel = {};
+        S.fpSel[name] = true;
+        S.fpAnchor = name;
+      }
+      fpRefreshSel();
+    });
+    cell.addEventListener('dblclick', function () {
+      if (ro) return;
+      var name = cell.getAttribute('data-cell');
+      var ty = fpCellType(plan, name);
+      var menu = $('fpMenu');
+      var opts = ['empty', 'idf', 'rack', 'shikra', 'switch', 'none'].map(function (k) {
+        return '<button type="button" data-fptype="' + k + '"' + (k === ty ? ' class="cur"' : '') + '>' + (k === ty ? '✓ ' : '') + esc(t(FP_TYPE_KEY[k])) + '</button>';
+      }).join('');
+      if (C.fpIsRackCell(ty)) opts += '<button type="button" data-fpelev="1">' + esc(t('fpEnterElev')) + '</button>';
+      menu.innerHTML = opts + '<button type="button" class="fp-menu-x" data-fpclose="1">✕</button>';
+      menu.hidden = false;
+      var wr = wrap.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      menu.style.left = Math.min(wr.width - 170, Math.max(0, cr.left - wr.left)) + 'px';
+      menu.style.top = (cr.bottom - wr.top + 4) + 'px';
+      menu.querySelectorAll('[data-fptype]').forEach(function (b) {
+        b.addEventListener('click', function () { fpSetCellType(room, plan, name, b.getAttribute('data-fptype')); });
+      });
+      var elevBtn = menu.querySelector('[data-fpelev]');
+      if (elevBtn) elevBtn.addEventListener('click', function () {
+        if (C.findRack(room, name)) openFloatWin(room, [name]);
+        else toast(t('fpNoRackElev'), true);
+      });
+      menu.querySelector('[data-fpclose]').addEventListener('click', function () { menu.hidden = true; });
+    });
+  });
+  /* Click elsewhere closes the type menu. */
+  wrap.addEventListener('click', function (e) {
+    var menu = $('fpMenu');
+    if (menu && !menu.hidden && !e.target.closest('#fpMenu') && !e.target.closest('.fp-cell')) menu.hidden = true;
+  });
+  /* Batch bar: set type for all selected, clear, generate elevation. */
+  var batch = $('fpBatch');
+  if (batch) {
+    batch.querySelectorAll('[data-fptype]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (ro) return;
+        var ty = b.getAttribute('data-fptype');
+        Object.keys(S.fpSel).forEach(function (nm) { if (S.fpSel[nm]) plan.cells[nm] = ty; });
+        saveStore();
+        renderRoom(room.id);
+      });
+    });
+    batch.querySelector('#fpCancelSel').addEventListener('click', function () {
+      S.fpSel = {};
+      S.fpAnchor = null;
+      fpRefreshSel();
+    });
+    batch.querySelector('#fpGenElev').addEventListener('click', function () {
+      var names = Object.keys(S.fpSel).filter(function (nm) { return S.fpSel[nm] && C.findRack(room, nm); });
+      if (!names.length) { toast(t('fpNoRackElev'), true); return; }
+      openFloatWin(room, names);
+    });
+  }
+  fpRefreshSel();
+}
+/* After an import, refresh plan cells from the imported devices (auto-detect),
+   without overwriting cells the user set to Shikra / IDF / 无柜. */
+function syncFloorPlanAfterImport(room) {
+  var plan = room.floorPlan;
+  if (!plan) return;
+  room.racks.forEach(function (rk) {
+    if (!rk.devices.length) return;
+    var cur = plan.cells[rk.name];
+    if (cur === 'shikra' || cur === 'idf' || cur === 'none') return;
+    plan.cells[rk.name] = C.detectFloorCellType(rk.devices);
+  });
+}
+
 /* ---- floating elevation window ---- */
 var S_fw = null; // { roomId, racks:[names], paper }
 function closeFloatWin() {
@@ -2291,9 +3076,11 @@ function renderFloatWin() {
     + '<label class="small">' + esc(t('webPaper')) + ' <select id="fwPaper" class="inp">' + paperOpts + '</select></label>'
     + '<button type="button" class="btn sm" id="fwPrint">' + esc(t('elevPrintBtn')) + '</button>'
     + '<div class="spacer"></div>'
+    + '<button type="button" class="btn ghost sm" id="fwBack">' + esc(t('fpBackToPlan')) + '</button>'
     + '<button type="button" class="btn ghost sm" id="fwClose">✕</button></div>'
     + '<div class="fw-body" id="fwBody">' + elevBlocksHtml(room, S_fw.racks, 15) + '<div id="devDetailHost"></div></div>';
   wrap.innerHTML = html;
+  wrap.querySelector('#fwBack').addEventListener('click', closeFloatWin);
   wrap.querySelector('#fwClose').addEventListener('click', closeFloatWin);
   wrap.querySelector('#fwPaper').addEventListener('change', function () { S_fw.paper = this.value; });
   wrap.querySelector('#fwPrint').addEventListener('click', function () { openElevPrint(room, S_fw.racks, S_fw.paper); });
@@ -3267,6 +4054,7 @@ function wizApply(items, decisions) {
     var room = touchedRooms[rid];
     C.recordSetHints(room, items.filter(function (it) { return (it._room || {}).id === rid; }));
     C.detectRackSets(room);
+    syncFloorPlanAfterImport(room);
   });
   // retain the source workbook + map for 提取端口 (desktop elevRememberSource/Map)
   d.srcFile = W.fileName;

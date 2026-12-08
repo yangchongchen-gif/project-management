@@ -163,8 +163,40 @@
           var members = st.members.map(function (x) { return String(x); }).filter(function (nm) {
             return room.racks.some(function (rk) { return rk.name === nm; });
           });
-          if (members.length) room.sets.push({ id: st.id || uid(), label: String(st.label || (members.length + 'RS')), size: Math.max(1, parseInt(st.size, 10) || members.length), members: members });
+          if (members.length) {
+            var st2 = { id: st.id || uid(), label: String(st.label || (members.length + 'RS')), size: Math.max(1, parseInt(st.size, 10) || members.length), members: members };
+            /* Shikra AOC/BMC marks ride on the set (rack + RU per marked rack). */
+            ['aoc', 'bmc'].forEach(function (k) {
+              if (Array.isArray(st[k])) {
+                st2[k] = st[k].filter(function (e) { return e && e.rack; }).map(function (e) {
+                  return { rack: String(e.rack), ru: Math.max(1, parseInt(e.ru, 10) || 1) };
+                });
+              }
+            });
+            room.sets.push(st2);
+          }
         });
+      }
+      /* Floor plan (web): grid size, door, per-cell types, linked row pairs. */
+      if (r.floorPlan && typeof r.floorPlan === 'object') {
+        var fp = r.floorPlan;
+        var fpCols = Math.max(1, Math.min(40, parseInt(fp.cols, 10) || 0));
+        var fpRows = Math.max(1, Math.min(40, parseInt(fp.rows, 10) || 0));
+        if (fpCols && fpRows) {
+          var plan = { cols: fpCols, rows: fpRows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
+          if (fp.door && ['bottom', 'top', 'left', 'right'].indexOf(fp.door.wall) >= 0) plan.door.wall = fp.door.wall;
+          if (fp.door && isFinite(parseFloat(fp.door.pos))) plan.door.pos = Math.max(0, Math.min(1, parseFloat(fp.door.pos)));
+          if (fp.cells && typeof fp.cells === 'object') Object.keys(fp.cells).forEach(function (k) {
+            if (FP_TYPES.indexOf(fp.cells[k]) >= 0) plan.cells[k] = fp.cells[k];
+          });
+          if (Array.isArray(fp.links)) fp.links.forEach(function (pr) {
+            if (Array.isArray(pr) && pr.length === 2) {
+              var la = String(pr[0]), lb = String(pr[1]);
+              if (la && lb && la !== lb) plan.links.push([la, lb]);
+            }
+          });
+          room.floorPlan = plan;
+        }
       }
       if (r.setHints && typeof r.setHints === 'object') {
         Object.keys(r.setHints).forEach(function (k) { var v = String(r.setHints[k] || '').trim(); if (v) room.setHints[k] = v; });
@@ -183,7 +215,11 @@
     if (!out.sites.length) out.sites.push({ id: uid(), name: defSite });
     out.rooms.forEach(function (room) { if (!room.siteId) room.siteId = out.sites[0].id; });
     ((d && d.lib) || []).forEach(function (e) {
-      if (e && e.model) out.lib.push({ model: String(e.model), u: Math.max(1, parseInt(e.u, 10) || 1), src: String(e.src || 'manual') });
+      if (e && e.model) {
+        var le = { model: String(e.model), u: Math.max(1, parseInt(e.u, 10) || 1), src: String(e.src || 'manual') };
+        if (e.type) le.type = String(e.type);
+        out.lib.push(le);
+      }
     });
     out.srcFile = String((d && d.srcFile) || '');
     out.srcSheets = {};
@@ -285,13 +321,24 @@
     for (var i = 0; i < data.lib.length; i++) if (data.lib[i].model === model) return data.lib[i].u;
     return null;
   }
-  function libRemember(data, model, u, src) {
+  function libRemember(data, model, u, src, type) {
     model = String(model || '').trim(); u = parseInt(u, 10);
     if (!model || !(u >= 1)) return;
+    type = String(type || '').trim();
     for (var i = 0; i < data.lib.length; i++) {
-      if (data.lib[i].model === model) { data.lib[i].u = u; data.lib[i].src = src || 'manual'; return; }
+      if (data.lib[i].model === model) {
+        data.lib[i].u = u; data.lib[i].src = src || 'manual';
+        if (type) data.lib[i].type = type;
+        return;
+      }
     }
-    data.lib.push({ model: model, u: u, src: src || 'manual' });
+    var e = { model: model, u: u, src: src || 'manual' };
+    if (type) e.type = type;
+    data.lib.push(e);
+  }
+  function libType(data, model) {
+    for (var i = 0; i < (data.lib || []).length; i++) if (data.lib[i].model === model) return String(data.lib[i].type || '');
+    return '';
   }
   function addRoom(data, name, loc, totalU, rackSet, siteId) {
     var first = ensureSites(data);
@@ -1103,6 +1150,7 @@
               projectId: p.id, siteId: site.id, roomId: room.id, summary: sum,
               room: { id: room.id, name: room.name, loc: room.loc, rackSet: room.rackSet, totalU: room.totalU,
                 siteId: room.siteId, sets: clone(room.sets), setHints: clone(room.setHints),
+                floorPlan: clone(room.floorPlan || null),
                 racks: clone(room.racks) },
               batchStatus: clone(room.batchStatus || {}), batchInstaller: clone(room.batchInstaller || {}), settledAt: clone(room.settledAt || {}), batchTeamNote: clone(room.batchTeamNote || {}) } });
           siteDocRooms.push({ id: room.id, name: room.name, file: sanitizeSplitName(room.name) + '.json', summary: sum, settledAt: clone(room.settledAt || {}) });
@@ -1465,6 +1513,198 @@
     return { aoc: aoc, bmc: bmc, power: power };
   }
 
+  /* ---------------- manual input （手动输入） ---------------- */
+  var RU_SEP_RE = /[\s,|.\-]+/;
+  function parseRuList(text) {
+    return String(text == null ? '' : text).split(RU_SEP_RE).map(function (x) { return parseInt(x, 10); })
+      .filter(function (n) { return !isNaN(n) && n >= 1; });
+  }
+  function ruCount(text) { return parseRuList(text).length; }
+  function parseRackParts(name) {
+    var m = /^([A-Za-z]+)(\d+)$/.exec(String(name == null ? '' : name).trim());
+    if (!m) return null;
+    return { prefix: m[1].toUpperCase(), num: parseInt(m[2], 10), width: m[2].length };
+  }
+  function rackNameAt(base, offset) {
+    var p = parseRackParts(base);
+    if (!p) return String(base);
+    /* Keep the width the user typed (M2 -> M3, A01 -> A02), no re-padding. */
+    return p.prefix + String(p.num + offset).padStart(p.width, '0');
+  }
+  /* Change one row's rack; the rows after it resequence from the new value,
+     rows before it are untouched (A03 -> B02 makes A04 -> B03, A05 -> B04). */
+  function resequenceRackNames(names, idx, newName) {
+    var out = (names || []).slice();
+    if (idx < 0 || idx >= out.length) return out;
+    out[idx] = normalizeRackName(newName);
+    for (var j = idx + 1; j < out.length; j++) out[j] = rackNameAt(out[idx], j - idx);
+    return out;
+  }
+  /* Model library display name: U + middle dot + type, tight (no spaces). */
+  var MODEL_TYPES = ['GPU', 'CPU', 'Switch', 'BMC'];
+  function modelDisplay(u, type) {
+    var n = Math.max(1, parseInt(u, 10) || 1);
+    return type ? (n + 'U·' + String(type)) : (n + 'U');
+  }
+  function rangesOverlap(aRu, aU, bRu, bU) {
+    return aRu <= bRu + bU - 1 && bRu <= aRu + aU - 1;
+  }
+  /* RU-range conflict check for a manual-input batch.
+     items: [{rack, ru, u, model}]; room: the target room (saved data).
+     Returns [{kind:'within'|'saved', rack, ru, u, model, existing(dev|null),
+     sameModel, from, to}] — 'within' = two new rows overlap each other,
+     'saved' = a new row overlaps a device already saved in the room. */
+  function checkManualConflicts(room, items) {
+    var out = [];
+    function push(kind, it, existing, sameModel) {
+      out.push({
+        kind: kind, rack: it.rack, ru: it.ru, u: it.u, model: it.model,
+        existing: existing || null, sameModel: !!sameModel,
+        from: it.ru, to: it.ru + it.u - 1, row: it.row == null ? -1 : it.row
+      });
+    }
+    for (var i = 0; i < items.length; i++) {
+      for (var j = i + 1; j < items.length; j++) {
+        if (rackKey(items[i].rack) === rackKey(items[j].rack) && rangesOverlap(items[i].ru, items[i].u, items[j].ru, items[j].u)) {
+          push('within', items[i], null, items[i].model === items[j].model);
+        }
+      }
+    }
+    if (room) (items || []).forEach(function (it) {
+      var rk = findRack(room, it.rack);
+      if (!rk) return;
+      var ex = overlap(rk, it.ru, it.u);
+      if (ex) push('saved', it, ex, ex.model === it.model);
+    });
+    return out;
+  }
+
+  /* ---------------- Shikra Rack groups ---------------- */
+  function shikraRacks(start, size) {
+    var out = [];
+    for (var i = 0; i < Math.max(0, size | 0); i++) out.push(rackNameAt(start, i));
+    return out;
+  }
+  /* Split a total into sequential bayed groups of `size` each. */
+  function shikraGroups(total, start, size) {
+    var groups = [], cur = String(start), left = Math.max(0, total | 0);
+    size = Math.max(1, size | 0);
+    while (left > 0) {
+      var s = Math.min(size, left);
+      groups.push({ start: cur, size: s, racks: shikraRacks(cur, s) });
+      cur = rackNameAt(cur, s);
+      left -= s;
+    }
+    return groups;
+  }
+  /* After editing group `editedIdx` (its start and/or size): later groups
+     resequence from it, then the list is trimmed / auto-extended at the end
+     so the sizes sum to `total` exactly. */
+  function rebalanceShikraGroups(groups, total, editedIdx) {
+    var out = (groups || []).map(function (g) {
+      return { start: String(g.start), size: Math.max(1, parseInt(g.size, 10) || 1), room: g.room || '' };
+    });
+    if (!out.length || !(total > 0)) return out;
+    var from = Math.max(0, editedIdx == null ? -1 : editedIdx);
+    for (var i = from + 1; i < out.length; i++) out[i].start = rackNameAt(out[i - 1].start, out[i - 1].size);
+    function sum() { return out.reduce(function (a, g) { return a + g.size; }, 0); }
+    while (out.length && sum() > total) {
+      var last = out[out.length - 1], excess = sum() - total;
+      if (last.size > excess) { last.size -= excess; break; }
+      out.pop();
+    }
+    while (out.length && sum() < total) {
+      var prev = out[out.length - 1];
+      out.push({ start: rackNameAt(prev.start, prev.size), size: total - sum(), room: prev.room || '' });
+    }
+    out.forEach(function (g) { g.racks = shikraRacks(g.start, g.size); });
+    return out;
+  }
+
+  /* ---------------- floor plan （平面图） ---------------- */
+  var FP_TYPES = ['rack', 'shikra', 'switch', 'mixed', 'idf', 'empty', 'none'];
+  var FP_RACK_TYPES = ['rack', 'shikra', 'switch', 'mixed'];
+  var FP_SWITCH_RES = [/4020/, /5020/, /B4010/i, /7010TX/i];
+  function isSwitchModel(model) {
+    var m = String(model || '');
+    return FP_SWITCH_RES.some(function (re) { return re.test(m); });
+  }
+  /* Import auto-detect: switch models -> switch cabinet; a rack holding both
+     switch and server devices -> mixed (dual color); otherwise server rack.
+     Shikra has NO auto-detect keyword — it is never guessed here. */
+  function detectFloorCellType(devices) {
+    var sw = false, sv = false;
+    (devices || []).forEach(function (d) { if (isSwitchModel(d.model)) sw = true; else sv = true; });
+    if (sw && sv) return 'mixed';
+    if (sw) return 'switch';
+    return 'rack';
+  }
+  function fpCellName(rowIdx, colIdx) {
+    return String.fromCharCode(65 + rowIdx) + String(colIdx + 1).padStart(2, '0');
+  }
+  function fpRowLetter(idx) { return String.fromCharCode(65 + idx); }
+  /* First-time plan for a room: racks land on their natural cell when their
+     name fits the grid (B03 -> row B col 3); the rest fill row-major order. */
+  function fpCreatePlan(room, cols, rows) {
+    cols = Math.max(1, Math.min(40, parseInt(cols, 10) || 12));
+    rows = Math.max(1, Math.min(40, parseInt(rows, 10) || 4));
+    var plan = { cols: cols, rows: rows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
+    var placed = {};
+    (room.racks || []).forEach(function (rk) {
+      var m = /^([A-Za-z])(\d+)$/.exec(String(rk.name || '').trim());
+      if (!m) return;
+      var ri = m[1].toUpperCase().charCodeAt(0) - 65, ci = parseInt(m[2], 10) - 1;
+      if (ri < 0 || ri >= rows || ci < 0 || ci >= cols) return;
+      var nm = fpCellName(ri, ci);
+      if (placed[nm]) return;
+      placed[nm] = rk.name;
+      plan.cells[nm] = rk.devices.length ? detectFloorCellType(rk.devices) : 'rack';
+    });
+    var free = [];
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+      var nm2 = fpCellName(r, c);
+      if (!placed[nm2]) free.push(nm2);
+    }
+    (room.racks || []).forEach(function (rk) {
+      if (Object.keys(placed).some(function (k) { return placed[k] === rk.name; })) return;
+      var cell = free.shift();
+      if (!cell) return;
+      placed[cell] = rk.name;
+      plan.cells[cell] = rk.devices.length ? detectFloorCellType(rk.devices) : 'rack';
+    });
+    Object.keys(plan.cells).forEach(function (k) { if (!plan.cells[k]) delete plan.cells[k]; });
+    return plan;
+  }
+  /* After one pair of rows is linked manually, the rows after it auto-pair
+     in adjacent pairs; a leftover single row stays single. */
+  function fpAutoPairs(rowCount, linked) {
+    var pairs = [], used = {};
+    function link(a, b) {
+      if (a == null || b == null) return false;
+      var lo = Math.min(a, b), hi = Math.max(a, b);
+      if (hi - lo !== 1 || lo < 0 || hi >= rowCount || used[lo] || used[hi]) return false;
+      used[lo] = used[hi] = 1;
+      pairs.push([lo, hi]);
+      return true;
+    }
+    if (linked && link(linked[0], linked[1])) {
+      var start = Math.max(linked[0], linked[1]) + 1;
+      for (var i = start; i + 1 < rowCount; i += 2) link(i, i + 1);
+    }
+    return pairs;
+  }
+  /* Drag the door: it snaps to the nearest wall; pos is the fraction along it. */
+  function fpSnapDoor(w, h, x, y) {
+    function clamp(v) { return Math.max(0.05, Math.min(0.95, v)); }
+    var dB = h - y, dT = y, dL = x, dR = w - x;
+    var m = Math.min(dB, dT, dL, dR);
+    if (m === dB) return { wall: 'bottom', pos: clamp(x / w) };
+    if (m === dT) return { wall: 'top', pos: clamp(x / w) };
+    if (m === dL) return { wall: 'left', pos: clamp(y / h) };
+    return { wall: 'right', pos: clamp(y / h) };
+  }
+  function fpIsRackCell(type) { return FP_RACK_TYPES.indexOf(type) >= 0; }
+
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
     DRIVE_FOLDER_NAME: DRIVE_FOLDER_NAME, DRIVE_FILE_NAME: DRIVE_FILE_NAME, SYNC_STATUS: SYNC_STATUS,
@@ -1497,6 +1737,15 @@
     periodStart: periodStart, periodWindow: periodWindow, recentPeriods: recentPeriods, filterDoneInPeriod: filterDoneInPeriod, rowInstaller: rowInstaller, teamGroups: teamGroups, mondayOf: mondayOf, addDays: addDays, teamNoteFor: teamNoteFor, annotateTeamBatches: annotateTeamBatches, roomSetLines: roomSetLines, teamReport: teamReport, teamReportFileName: teamReportFileName,
     splitCounts: splitCounts, storeCounts: storeCounts,
     conflictSignature: conflictSignature, roomOverlapPairs: roomOverlapPairs,
-    snapshotConflicts: snapshotConflicts, diffConflicts: diffConflicts
+    snapshotConflicts: snapshotConflicts, diffConflicts: diffConflicts,
+    parseRuList: parseRuList, ruCount: ruCount, parseRackParts: parseRackParts,
+    rackNameAt: rackNameAt, resequenceRackNames: resequenceRackNames,
+    MODEL_TYPES: MODEL_TYPES, modelDisplay: modelDisplay, rangesOverlap: rangesOverlap,
+    checkManualConflicts: checkManualConflicts, libType: libType,
+    shikraRacks: shikraRacks, shikraGroups: shikraGroups, rebalanceShikraGroups: rebalanceShikraGroups,
+    FP_TYPES: FP_TYPES, FP_RACK_TYPES: FP_RACK_TYPES, isSwitchModel: isSwitchModel,
+    detectFloorCellType: detectFloorCellType, fpCellName: fpCellName, fpRowLetter: fpRowLetter,
+    fpCreatePlan: fpCreatePlan, fpAutoPairs: fpAutoPairs, fpSnapDoor: fpSnapDoor,
+    fpIsRackCell: fpIsRackCell
   };
 });
