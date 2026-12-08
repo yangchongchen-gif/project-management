@@ -1639,21 +1639,36 @@
     if (sw) return 'switch';
     return 'rack';
   }
-  function fpCellName(rowIdx, colIdx) {
-    return String.fromCharCode(65 + rowIdx) + String(colIdx + 1).padStart(2, '0');
+  /* Row letters go A..Z, then AA, AB, ... AZ, BA, ... (Excel column style),
+     so a floor plan is not limited to 26 rows. */
+  function fpRowLetter(idx) {
+    var n = idx + 1, s = '';
+    while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+    return s;
   }
-  function fpRowLetter(idx) { return String.fromCharCode(65 + idx); }
+  function fpRowIndex(letters) {
+    var s = String(letters || '').toUpperCase(), n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i) - 64;
+      if (c < 1 || c > 26) return -1;
+      n = n * 26 + c;
+    }
+    return n - 1;
+  }
+  function fpCellName(rowIdx, colIdx) {
+    return fpRowLetter(rowIdx) + String(colIdx + 1).padStart(2, '0');
+  }
   /* First-time plan for a room: racks land on their natural cell when their
      name fits the grid (B03 -> row B col 3); the rest fill row-major order. */
   function fpCreatePlan(room, cols, rows) {
-    cols = Math.max(1, Math.min(40, parseInt(cols, 10) || 12));
-    rows = Math.max(1, Math.min(40, parseInt(rows, 10) || 4));
+    cols = Math.max(1, Math.min(100, parseInt(cols, 10) || 12));
+    rows = Math.max(1, Math.min(100, parseInt(rows, 10) || 4));
     var plan = { cols: cols, rows: rows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
     var placed = {};
     (room.racks || []).forEach(function (rk) {
-      var m = /^([A-Za-z])(\d+)$/.exec(String(rk.name || '').trim());
+      var m = /^([A-Za-z]+)(\d+)$/.exec(String(rk.name || '').trim());
       if (!m) return;
-      var ri = m[1].toUpperCase().charCodeAt(0) - 65, ci = parseInt(m[2], 10) - 1;
+      var ri = fpRowIndex(m[1]), ci = parseInt(m[2], 10) - 1;
       if (ri < 0 || ri >= rows || ci < 0 || ci >= cols) return;
       var nm = fpCellName(ri, ci);
       if (placed[nm]) return;
@@ -1744,7 +1759,7 @@
     checkManualConflicts: checkManualConflicts, libType: libType,
     shikraRacks: shikraRacks, shikraGroups: shikraGroups, rebalanceShikraGroups: rebalanceShikraGroups,
     FP_TYPES: FP_TYPES, FP_RACK_TYPES: FP_RACK_TYPES, isSwitchModel: isSwitchModel,
-    detectFloorCellType: detectFloorCellType, fpCellName: fpCellName, fpRowLetter: fpRowLetter,
+    detectFloorCellType: detectFloorCellType, fpCellName: fpCellName, fpRowLetter: fpRowLetter, fpRowIndex: fpRowIndex,
     fpCreatePlan: fpCreatePlan, fpAutoPairs: fpAutoPairs, fpSnapDoor: fpSnapDoor,
     fpIsRackCell: fpIsRackCell
   };

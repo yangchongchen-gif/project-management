@@ -2807,12 +2807,12 @@ function renderFpSection(room) {
   if (!plan) {
     if (isRO()) { host.innerHTML = '<p class="hint">' + esc(t('elevRoomEmpty')) + '</p>'; return; }
     host.innerHTML = '<div class="fp-setup"><h3>' + esc(t('fpSetupTitle')) + '</h3>'
-      + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="40" value="12" class="inp" id="fpCols"></div>'
-      + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="40" value="4" class="inp" id="fpRows"></div>'
+      + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="100" value="12" class="inp" id="fpCols"></div>'
+      + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="100" value="4" class="inp" id="fpRows"></div>'
       + '<button type="button" class="btn" id="fpCreate">' + esc(t('fpCreate')) + '</button></div>';
     host.querySelector('#fpCreate').addEventListener('click', function () {
-      var cols = Math.max(1, Math.min(40, parseInt(host.querySelector('#fpCols').value, 10) || 12));
-      var rows = Math.max(1, Math.min(40, parseInt(host.querySelector('#fpRows').value, 10) || 4));
+      var cols = Math.max(1, Math.min(100, parseInt(host.querySelector('#fpCols').value, 10) || 12));
+      var rows = Math.max(1, Math.min(100, parseInt(host.querySelector('#fpRows').value, 10) || 4));
       room.floorPlan = C.fpCreatePlan(room, cols, rows);
       saveStore();
       renderRoom(room.id);
@@ -2822,6 +2822,8 @@ function renderFpSection(room) {
   var linkedRows = {};
   (plan.links || []).forEach(function (pr) { linkedRows[pr[0]] = pr[1]; linkedRows[pr[1]] = pr[0]; });
   var html = '<div class="fp-toolbar">'
+    + (isRO() ? '' : '<button type="button" class="btn ghost sm" id="fpAddRow">' + esc(t('fpAddRow')) + '</button>'
+    + '<button type="button" class="btn ghost sm" id="fpAddCol">' + esc(t('fpAddCol')) + '</button>')
     + '<span class="small">' + esc(t('fpDoor')) + '</span>'
     + [['fpDoorBL', 'bottom', 0.15], ['fpDoorBC', 'bottom', 0.5], ['fpDoorBR', 'bottom', 0.85], ['fpDoorLC', 'left', 0.5], ['fpDoorRC', 'right', 0.5]].map(function (p) {
       return '<button type="button" class="btn ghost sm fp-door-preset" data-wall="' + p[1] + '" data-pos="' + p[2] + '">' + esc(t(p[0])) + '</button>';
@@ -2831,13 +2833,13 @@ function renderFpSection(room) {
   for (var r = 0; r < plan.rows; r++) {
     var letter = C.fpRowLetter(r);
     var pairWith = linkedRows[letter];
-    if (pairWith && pairWith < letter) continue; /* second row of a linked pair: rendered with the first */
+    if (pairWith && C.fpRowIndex(pairWith) < r) continue; /* second row of a linked pair: rendered with the first */
     var rowsInGroup = [letter];
     if (pairWith) rowsInGroup.push(pairWith);
     var frameOpen = rowsInGroup.length === 2;
     if (frameOpen) html += '<div class="fp-linkframe"><div class="fp-linktag">' + esc(t('fpLinked', { a: rowsInGroup[0], b: rowsInGroup[1] })) + ' <button type="button" data-unlink="' + esc(rowsInGroup[0] + '|' + rowsInGroup[1]) + '">✕</button></div>';
     rowsInGroup.forEach(function (ltr) {
-      var ri = ltr.charCodeAt(0) - 65;
+      var ri = C.fpRowIndex(ltr);
       html += '<div class="fp-row" data-row="' + esc(ltr) + '">'
         + '<div class="fp-rowlabel" draggable="true" data-rowlabel="' + esc(ltr) + '">' + esc(ltr) + '</div>';
       for (var c = 0; c < plan.cols; c++) {
@@ -2883,6 +2885,20 @@ function wireFpSection(room, plan) {
   var wrap = $('fpWrap');
   if (!wrap) return;
   var ro = isRO();
+  var addRowBtn = $('fpAddRow');
+  if (addRowBtn) addRowBtn.addEventListener('click', function () {
+    if (ro) return;
+    plan.rows = Math.min(100, (plan.rows || 0) + 1);
+    saveStore();
+    renderRoom(room.id);
+  });
+  var addColBtn = $('fpAddCol');
+  if (addColBtn) addColBtn.addEventListener('click', function () {
+    if (ro) return;
+    plan.cols = Math.min(100, (plan.cols || 0) + 1);
+    saveStore();
+    renderRoom(room.id);
+  });
   /* Door presets + drag (drag snaps to the nearest wall on release). */
   wrap.parentElement.querySelectorAll('.fp-door-preset').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -2927,7 +2943,7 @@ function wireFpSection(room, plan) {
       var from = e.dataTransfer.getData('text/fp-row');
       var to = label.getAttribute('data-rowlabel');
       if (!from || from === to) return;
-      var fi = from.charCodeAt(0) - 65, ti = to.charCodeAt(0) - 65;
+      var fi = C.fpRowIndex(from), ti = C.fpRowIndex(to);
       if (Math.abs(fi - ti) !== 1) return;
       var used = {};
       (plan.links || []).forEach(function (pr) { used[pr[0]] = 1; used[pr[1]] = 1; });
@@ -2965,8 +2981,10 @@ function wireFpSection(room, plan) {
       } else if (e.shiftKey && S.fpAnchor) {
         if (!isRack) { toast(t('fpCannotMulti'), true); return; }
         var a = S.fpAnchor, b = name;
-        var aR = a.charCodeAt(0) - 65, bR = b.charCodeAt(0) - 65;
-        var aC = parseInt(a.slice(1), 10), bC = parseInt(b.slice(1), 10);
+        var am = /^([A-Za-z]+)(\d+)$/.exec(a), bm = /^([A-Za-z]+)(\d+)$/.exec(b);
+        if (!am || !bm) return;
+        var aR = C.fpRowIndex(am[1]), bR = C.fpRowIndex(bm[1]);
+        var aC = parseInt(am[2], 10), bC = parseInt(bm[2], 10);
         var r0 = Math.min(aR, bR), r1 = Math.max(aR, bR), c0 = Math.min(aC, bC), c1 = Math.max(aC, bC);
         for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
           var nm = C.fpCellName(r, c - 1);
