@@ -237,4 +237,21 @@ ok('fpCreatePlan: door position asked at creation is saved', () => {
   assert.deepStrictEqual(C.fpCreatePlan(room, 12, 4).door, { wall: 'bottom', pos: 0.28 });
 });
 
+ok('fpSyncCells: empty AA/AB cells back-fill from existing racks, manual types kept', () => {
+  const plan = { cols: 28, rows: 28, door: { wall: 'bottom', pos: 0.28 },
+    cells: { 'AB16': 'idf', 'A01': 'rack' }, links: [['AA', 'AB']] };
+  const room = { racks: [
+    { name: 'AB15', devices: [{ model: 'ServerX 2U' }] },
+    { name: 'AB16', devices: [{ model: 'ServerX 2U' }] },
+    { name: 'AB24', devices: [{ model: 'B4010' }, { model: 'ServerX 2U' }] },
+    { name: 'AA01', devices: [] }
+  ] };
+  assert.strictEqual(C.fpSyncCells(plan, room), true);
+  assert.strictEqual(plan.cells['AB15'], 'rack');
+  assert.strictEqual(plan.cells['AB16'], 'idf', 'manually set IDF is not overwritten');
+  assert.strictEqual(plan.cells['AB24'], 'mixed');
+  assert.strictEqual(plan.cells['AA01'], 'rack');
+  assert.strictEqual(C.fpSyncCells(plan, room), false, 'second sync changes nothing');
+});
+
 console.log('\nMANUAL-SHIKRA TESTS: ' + passed + ' passed, 0 failed');
