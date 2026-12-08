@@ -195,4 +195,26 @@ ok('floorPlan + set aoc/bmc survive normalizeData and splitStore round-trip', ()
   assert.strictEqual(rm2.setHints['M2'], '2RS');
 });
 
+ok('fpRowLetter: rows continue AA, AB after Z; AA racks land on natural cells', () => {
+  assert.strictEqual(C.fpRowLetter(0), 'A');
+  assert.strictEqual(C.fpRowLetter(25), 'Z');
+  assert.strictEqual(C.fpRowLetter(26), 'AA');
+  assert.strictEqual(C.fpRowLetter(27), 'AB');
+  assert.strictEqual(C.fpRowLetter(51), 'AZ');
+  assert.strictEqual(C.fpRowLetter(52), 'BA');
+  assert.strictEqual(C.fpRowIndex('A'), 0);
+  assert.strictEqual(C.fpRowIndex('Z'), 25);
+  assert.strictEqual(C.fpRowIndex('AA'), 26);
+  assert.strictEqual(C.fpRowIndex('AB'), 27);
+  assert.strictEqual(C.fpCellName(26, 0), 'AA01');
+  const room = { racks: [
+    { name: 'AA03', devices: [{ model: 'ServerX 2U', ru: 1, u: 2 }] },
+    { name: 'AB01', devices: [{ model: 'B4010', ru: 1, u: 4 }] }
+  ] };
+  const plan = C.fpCreatePlan(room, 4, 30);
+  assert.strictEqual(plan.rows, 30);
+  assert.strictEqual(plan.cells['AA03'], 'rack');
+  assert.strictEqual(plan.cells['AB01'], 'switch');
+});
+
 console.log('\nMANUAL-SHIKRA TESTS: ' + passed + ' passed, 0 failed');
