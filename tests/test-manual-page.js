@@ -175,10 +175,19 @@ const roomOf = (window, id) => mirror(window).projects[0].data.rooms.filter(r =>
   click(doc.querySelector('[data-unlink]'));
   await waitFor(window, () => !doc.querySelector('.fp-linkframe'), 'unlink removes the frame');
   ok('clicking the 相连 ✕ unlinks the pair', true);
-  // door preset: left-center
-  click(Array.from(doc.querySelectorAll('.fp-door-preset')).filter(b => b.textContent.includes('左中'))[0]);
-  await waitFor(window, () => roomOf(window, 'room1').floorPlan.door.wall === 'left', 'door preset moves the door');
-  ok('door preset 左中 moves the door to the left wall', true);
+  // no door presets in the toolbar; door is asked at creation, changed via 修改平面图
+  ok('no door preset buttons in the floor plan toolbar', doc.querySelectorAll('.fp-door-preset').length === 0);
+  click(doc.querySelector('#fpEditPlan'));
+  await waitFor(window, () => doc.querySelector('#fpEditForm'), 'edit floor plan form opens');
+  click(Array.from(doc.querySelectorAll('#fpEditForm .fp-door-opt')).filter(b => b.textContent.includes('左中'))[0]);
+  click(doc.querySelector('#fpEditSave'));
+  await waitFor(window, () => roomOf(window, 'room1').floorPlan.door.wall === 'left', 'edit form moves the door');
+  ok('修改平面图 form moves the door to the left wall', true);
+  // add a row from the toolbar
+  const rowsBefore = roomOf(window, 'room1').floorPlan.rows;
+  click(doc.querySelector('#fpAddRow'));
+  await waitFor(window, () => roomOf(window, 'room1').floorPlan.rows === rowsBefore + 1, 'add row appends a row');
+  ok('＋ 加一排 appends one row to the floor plan', true);
   // Ctrl multi-select: A01 + A02 (both racks) -> batch bar appears
   click(doc.querySelector('[data-cell="A01"]'));
   ctrlClick(doc.querySelector('[data-cell="A02"]'));
@@ -208,8 +217,13 @@ const roomOf = (window, id) => mirror(window).projects[0].data.rooms.filter(r =>
   click(doc.querySelector('[data-nav="project"]'));
   await waitFor(window, () => doc.querySelector('[data-roomcard="room2"]'), 'project overview');
   dblclick(doc.querySelector('[data-roomcard="room2"]'));
+  await waitFor(window, () => doc.querySelector('#fpAddPlan'), 'add floor plan button');
+  ok('room without a plan shows the 添加平面图 button', true);
+  click(doc.querySelector('#fpAddPlan'));
   await waitFor(window, () => doc.querySelector('#fpCols'), 'floor plan setup form');
-  ok('first-time plan asks racks per row and rows', !!doc.querySelector('#fpRows'));
+  ok('first-time plan asks racks per row, rows and door position',
+    !!doc.querySelector('#fpRows') && doc.querySelectorAll('.fp-door-opt').length === 5);
+  click(Array.from(doc.querySelectorAll('.fp-door-opt')).filter(b => b.textContent.includes('下中'))[0]);
   changeVal(doc.querySelector('#fpCols'), '4');
   changeVal(doc.querySelector('#fpRows'), '2');
   click(doc.querySelector('#fpCreate'));

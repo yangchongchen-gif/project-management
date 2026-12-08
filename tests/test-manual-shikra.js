@@ -217,4 +217,24 @@ ok('fpRowLetter: rows continue AA, AB after Z; AA racks land on natural cells', 
   assert.strictEqual(plan.cells['AB01'], 'switch');
 });
 
+ok('floor plan saved with [ and \\ row names migrates to AA, AB on load', () => {
+  const dd = C.normalizeData(C.emptyData(), '默认机房');
+  const room = C.addRoom(dd, 'ST220', '', 48, '', dd.sites[0].id);
+  room.floorPlan = { cols: 28, rows: 28, door: { wall: 'bottom', pos: 0.28 },
+    cells: { '[01': 'rack', '\\03': 'switch', 'Z03': 'switch' }, links: [['[', '\\']] };
+  const back = C.normalizeData(dd, '默认机房');
+  const fp = back.rooms[0].floorPlan;
+  assert.strictEqual(fp.rows, 28);
+  assert.strictEqual(fp.cells['AA01'], 'rack');
+  assert.strictEqual(fp.cells['AB03'], 'switch');
+  assert.strictEqual(fp.cells['Z03'], 'switch');
+  assert.deepStrictEqual(fp.links, [['AA', 'AB']]);
+});
+
+ok('fpCreatePlan: door position asked at creation is saved', () => {
+  const room = { racks: [] };
+  assert.deepStrictEqual(C.fpCreatePlan(room, 12, 4, { wall: 'left', pos: 0.5 }).door, { wall: 'left', pos: 0.5 });
+  assert.deepStrictEqual(C.fpCreatePlan(room, 12, 4).door, { wall: 'bottom', pos: 0.28 });
+});
+
 console.log('\nMANUAL-SHIKRA TESTS: ' + passed + ' passed, 0 failed');
