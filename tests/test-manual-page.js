@@ -214,12 +214,15 @@ const roomOf = (window, id) => mirror(window).projects[0].data.rooms.filter(r =>
   await waitFor(window, () => doc.querySelector('#toast') && !doc.querySelector('#toast').hidden, 'cannot-multi toast');
   ok('Ctrl+click on an IDF cell shows 不能多选 and does not select it',
     doc.querySelector('#toast').textContent.includes('不能多选') && !doc.querySelector('[data-cell="B02"].sel'));
-  // double-click menu: change A02 to Shikra
-  dblclick(doc.querySelector('[data-cell="A02"]'));
-  await waitFor(window, () => doc.querySelector('#fpMenu:not([hidden])'), 'type menu opens on double-click');
+  // select A02 -> ··· appears top-right -> type menu: change A02 to Shikra
+  click(doc.querySelector('[data-cell="A02"]'));
+  await waitFor(window, () => doc.querySelector('[data-cell="A02"].show-dots'), 'dots button on selected cell');
+  ok('selecting a cell shows the ··· button at its top-right', !!doc.querySelector('[data-cell="A02"] [data-fpdots]'));
+  click(doc.querySelector('[data-cell="A02"] [data-fpdots]'));
+  await waitFor(window, () => doc.querySelector('#fpMenu:not([hidden])'), 'type menu opens from dots');
   click(Array.from(doc.querySelectorAll('#fpMenu [data-fptype]')).filter(b => b.getAttribute('data-fptype') === 'shikra')[0]);
   await waitFor(window, () => doc.querySelector('[data-cell="A02"].fp-shikra'), 'cell type changed to Shikra');
-  ok('double-click menu changes the cell to Shikra Rack', true);
+  ok('dots menu changes the cell to Shikra Rack', true);
   // generate elevation from the batch bar (A01+A02 selected)
   click(doc.querySelector('#fpGenElev'));
   await waitFor(window, () => doc.querySelector('#floatWin'), 'elevation from floor plan selection');
