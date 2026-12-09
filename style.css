@@ -389,3 +389,7 @@ body.has-rail .topbar { padding-left: 74px; }
 .fp-mini-block.sw { background: #bdd7ee; }
 .fp-mini-block.done { outline: 2px solid #2e9e5b; outline-offset: -2px; }
 .fp-mini-empty .fp-mini-block { background: var(--surface); border-style: dashed; color: var(--muted); font-size: 11px; padding: 2px 7px; }
+
+.fp-dots { display: none; position: absolute; top: 1px; inset-inline-end: 2px; border: 0; background: rgba(255,255,255,.85); border-radius: 6px; padding: 0 5px; font-size: 13px; line-height: 1.4; cursor: pointer; color: var(--text); z-index: 3; }
+.fp-cell.show-dots .fp-dots { display: block; }
+.fp-dots:hover { background: var(--accent-soft); }

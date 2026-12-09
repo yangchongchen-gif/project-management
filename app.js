@@ -2884,7 +2884,8 @@ function renderFpSection(room) {
         var nm = C.fpCellName(ri, c);
         var ty = fpCellType(plan, nm);
         html += '<div class="fp-cell fp-' + ty + (S.fpSel[nm] ? ' sel' : '') + '" data-cell="' + esc(nm) + '" data-type="' + ty + '">'
-          + '<span class="fp-name">' + esc(nm) + '</span>' + (ty === 'none' ? '<span class="fp-x">×</span>' : '') + '</div>';
+          + '<span class="fp-name">' + esc(nm) + '</span>' + (ty === 'none' ? '<span class="fp-x">×</span>' : '')
+          + (isRO() ? '' : '<button type="button" class="fp-dots" data-fpdots="' + esc(nm) + '" aria-label="···">···</button>') + '</div>';
       }
       html += '</div>';
     });
@@ -2904,8 +2905,11 @@ function renderFpSection(room) {
 }
 function fpSelCount() { return Object.keys(S.fpSel).filter(function (k) { return S.fpSel[k]; }).length; }
 function fpRefreshSel() {
+  var single = fpSelCount() === 1;
   document.querySelectorAll('#fpWrap .fp-cell').forEach(function (cell) {
-    cell.classList.toggle('sel', !!S.fpSel[cell.getAttribute('data-cell')]);
+    var sel = !!S.fpSel[cell.getAttribute('data-cell')];
+    cell.classList.toggle('sel', sel);
+    cell.classList.toggle('show-dots', sel && single);
   });
   var batch = $('fpBatch');
   if (!batch) return;
@@ -3127,7 +3131,9 @@ function wireFpSection(room, plan) {
       }
       fpRefreshSel();
     });
-    cell.addEventListener('dblclick', function () {
+    var dots = cell.querySelector('[data-fpdots]');
+    if (dots) dots.addEventListener('click', function (e) {
+      e.stopPropagation();
       fpHideInfo();
       if (ro) return;
       var name = cell.getAttribute('data-cell');
