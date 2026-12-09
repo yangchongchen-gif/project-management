@@ -2890,7 +2890,7 @@ function renderFpSection(room) {
     });
     if (frameOpen) html += '</div>';
   }
-  html += '<div class="fp-menu" id="fpMenu" hidden></div>'
+  html += '<div class="fp-menu" id="fpMenu" hidden></div><div class="fp-info" id="fpInfo" hidden></div>'
     + '</div>'
     + '<div class="fp-batch" id="fpBatch" hidden>'
     + '<span class="small" id="fpBatchCount"></span>'
@@ -2919,6 +2919,63 @@ function fpSetCellType(room, plan, name, type) {
   saveStore();
   renderRoom(room.id);
 }
+
+/* Single-click floating box: a small elevation of the rack — devices drawn
+   at their RU positions (top RU first, empty ranges compressed), each block
+   showing model + ports. */
+function fpShowInfo(room, plan, wrap, cell, name) {
+  var box = $('fpInfo');
+  if (!box) return;
+  var ty = fpCellType(plan, name);
+  var rack = C.findRack(room, name);
+  var devs = rack ? rack.devices.slice().sort(function (a, b) { return b.ru - a.ru; }) : [];
+  var done = devs.filter(function (d) { return d.doneAt; }).length;
+  var html = '<div class="fp-info-head"><b>' + esc(name) + '</b> <span class="small">' + esc(t(FP_TYPE_KEY[ty])) + '</span>'
+    + (devs.length ? ' <span class="small">' + esc(t('fpInfoDone', { done: done, total: devs.length })) + '</span>' : '')
+    + '<button type="button" class="fp-info-x" data-fpinfoclose="1">✕</button></div>';
+  if (!devs.length) {
+    html += '<div class="small">' + esc(t('fpInfoNoDev')) + '</div>';
+  } else {
+    var totalU = room.totalU || 48;
+    var cursor = totalU;
+    html += '<div class="fp-mini">';
+    devs.forEach(function (d) {
+      var top = d.ru + (d.u || 1) - 1;
+      if (cursor > top) {
+        html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">' + cursor + '</span>'
+          + '<div class="fp-mini-block">' + (cursor - top > 1 ? 'RU' + (top + 1) + '–' + cursor : 'RU' + cursor) + '</div></div>';
+      }
+      var ports = [];
+      if (d.eth0) ports.push('Eth0: ' + d.eth0);
+      if (d.eth1) ports.push('Eth1: ' + d.eth1);
+      if (d.bmc) ports.push('BMC: ' + d.bmc);
+      C.devPsuFields(d).forEach(function (f, i) { if (d[f]) ports.push('PSU' + i + ': ' + d[f]); });
+      var isSw = C.detectFloorCellType([d]) === 'switch';
+      html += '<div class="fp-mini-row"><span class="fp-mini-ru">' + top + '</span>'
+        + '<div class="fp-mini-block' + (isSw ? ' sw' : '') + (d.doneAt ? ' done' : '') + '" style="min-height:' + Math.max(40, (d.u || 1) * 20) + 'px">'
+        + '<div><b>RU' + d.ru + ((d.u || 1) > 1 ? '–' + top : '') + '</b> ' + esc(d.model || '')
+        + (d.doneAt ? ' <span class="fp-info-done">✓</span>' : '') + '</div>'
+        + (ports.length ? '<div class="fp-info-ports">' + ports.map(esc).join('<br>') + '</div>' : '')
+        + '</div></div>';
+      cursor = Math.min(cursor, d.ru - 1);
+    });
+    if (cursor >= 1) {
+      html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">' + cursor + '</span>'
+        + '<div class="fp-mini-block">' + (cursor > 1 ? 'RU1–' + cursor : 'RU1') + '</div></div>';
+    }
+    html += '</div>';
+  }
+  if (rack) html += '<button type="button" class="btn sm fp-info-elev" data-fpinfoelev="1">' + esc(t('fpEnterElev')) + '</button>';
+  box.innerHTML = html;
+  box.hidden = false;
+  var wr = wrap.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+  box.style.left = Math.min(Math.max(0, wr.width - 360), Math.max(0, cr.left - wr.left)) + 'px';
+  box.style.top = (cr.bottom - wr.top + 4) + 'px';
+  box.querySelector('[data-fpinfoclose]').addEventListener('click', function () { box.hidden = true; });
+  var elevBtn = box.querySelector('[data-fpinfoelev]');
+  if (elevBtn) elevBtn.addEventListener('click', function () { box.hidden = true; openFloatWin(room, [name]); });
+}
+function fpHideInfo() { var box = $('fpInfo'); if (box) box.hidden = true; }
 function wireFpSection(room, plan) {
   var wrap = $('fpWrap');
   if (!wrap) return;
@@ -3045,10 +3102,12 @@ function wireFpSection(room, plan) {
       var ty = fpCellType(plan, name);
       var isRack = C.fpIsRackCell(ty);
       if (e.ctrlKey || e.metaKey) {
+        fpHideInfo();
         if (!isRack) { toast(t('fpCannotMulti'), true); return; }
         if (S.fpSel[name]) delete S.fpSel[name]; else S.fpSel[name] = true;
         S.fpAnchor = name;
       } else if (e.shiftKey && S.fpAnchor) {
+        fpHideInfo();
         if (!isRack) { toast(t('fpCannotMulti'), true); return; }
         var a = S.fpAnchor, b = name;
         var am = /^([A-Za-z]+)(\d+)$/.exec(a), bm = /^([A-Za-z]+)(\d+)$/.exec(b);
@@ -3064,10 +3123,12 @@ function wireFpSection(room, plan) {
         S.fpSel = {};
         S.fpSel[name] = true;
         S.fpAnchor = name;
+        fpShowInfo(room, plan, wrap, cell, name);
       }
       fpRefreshSel();
     });
     cell.addEventListener('dblclick', function () {
+      fpHideInfo();
       if (ro) return;
       var name = cell.getAttribute('data-cell');
       var ty = fpCellType(plan, name);
@@ -3096,6 +3157,8 @@ function wireFpSection(room, plan) {
   wrap.addEventListener('click', function (e) {
     var menu = $('fpMenu');
     if (menu && !menu.hidden && !e.target.closest('#fpMenu') && !e.target.closest('.fp-cell')) menu.hidden = true;
+    var info = $('fpInfo');
+    if (info && !info.hidden && !e.target.closest('#fpInfo') && !e.target.closest('.fp-cell')) info.hidden = true;
   });
   /* Batch bar: set type for all selected, clear, generate elevation. */
   var batch = $('fpBatch');
