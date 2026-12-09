@@ -171,6 +171,22 @@ const roomOf = (window, id) => mirror(window).projects[0].data.rooms.filter(r =>
   ok('plan shows the seeded A-B link frame', doc.querySelector('.fp-linkframe').textContent.includes('A–B 相连'));
   ok('plan cells render with types (A01 rack, B02 IDF yellow)', !!doc.querySelector('[data-cell="A01"].fp-rack') && !!doc.querySelector('[data-cell="B02"].fp-idf'));
   ok('door renders on the bottom wall', !!doc.querySelector('#fpDoor'));
+  // single-click a rack cell -> floating box with devices + ports
+  click(doc.querySelector('[data-cell="A01"]'));
+  await waitFor(window, () => doc.querySelector('#fpInfo:not([hidden])'), 'rack info box on single click');
+  ok('single click pops up the rack info box with model and ports',
+    doc.querySelector('#fpInfo').textContent.includes('A01')
+    && doc.querySelector('#fpInfo').textContent.includes('ServerX 2U')
+    && doc.querySelector('#fpInfo').textContent.includes('Eth0: SW1 · RU10 · P1')
+    && doc.querySelector('#fpInfo').textContent.includes('PSU0: SW1 · RPDU1 · P33')
+    && doc.querySelector('#fpInfo').textContent.includes('1/4 已完成')
+    && doc.querySelector('#fpInfo').textContent.includes('RU21–48'));
+  click(doc.querySelector('[data-cell="B02"]'));
+  await waitFor(window, () => doc.querySelector('#fpInfo').textContent.includes('B02'), 'info box switches cell');
+  ok('info box is a small elevation with RU positions and empty ranges',
+    !!doc.querySelector('#fpInfo .fp-mini')
+    && doc.querySelector('#fpInfo').textContent.includes('RU3–48')
+    && doc.querySelector('#fpInfo').textContent.includes('IDF'));
   // unlink A-B
   click(doc.querySelector('[data-unlink]'));
   await waitFor(window, () => !doc.querySelector('.fp-linkframe'), 'unlink removes the frame');
