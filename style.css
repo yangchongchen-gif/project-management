@@ -370,7 +370,8 @@ body.has-rail .topbar { padding-left: 74px; }
 .fp-door-opts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .fp-door-opt.cur { background: var(--accent); color: #fff; font-weight: 700; }
 .fp-menu .fp-menu-x { text-align: center; color: var(--muted); }
-.fp-batch { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.fp-batch { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.fp-batch[hidden] { display: none; }
 .fp-setup { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface-2); max-width: 420px; }
 
 .fp-info { position: absolute; z-index: 21; width: 360px; max-width: calc(100% - 16px); max-height: 60vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.2); padding: 10px 12px; font-size: 13px; }

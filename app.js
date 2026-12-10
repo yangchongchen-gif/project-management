@@ -2860,10 +2860,18 @@ function renderFpSection(room) {
   if (C.fpSyncCells(plan, room) && !isRO()) saveStore();
   var linkedRows = {};
   (plan.links || []).forEach(function (pr) { linkedRows[pr[0]] = pr[1]; linkedRows[pr[1]] = pr[0]; });
+  var batchHtml = '<span class="fp-batch" id="fpBatch" hidden>'
+    + '<span class="small" id="fpBatchCount"></span>'
+    + ['empty', 'idf', 'rack', 'shikra', 'switch', 'none'].map(function (ty) {
+      return '<button type="button" class="btn ghost sm" data-fptype="' + ty + '">' + esc(t(FP_TYPE_KEY[ty])) + '</button>';
+    }).join('')
+    + '<button type="button" class="btn ghost sm" id="fpCancelSel">' + esc(t('fpCancelSel')) + '</button>'
+    + '<button type="button" class="btn sm" id="fpGenElev">' + esc(t('fpGenElev')) + '</button></span>';
   var html = '<div class="fp-toolbar">'
     + (isRO() ? '' : '<button type="button" class="btn ghost sm" id="fpAddRow">' + esc(t('fpAddRow')) + '</button>'
     + '<button type="button" class="btn ghost sm" id="fpAddCol">' + esc(t('fpAddCol')) + '</button>'
     + '<button type="button" class="btn ghost sm" id="fpEditPlan">' + esc(t('fpEditPlan')) + '</button>')
+    + batchHtml
     + '</div>'
     + (S.fpEditing && !isRO() ? fpEditFormHtml(plan) : '')
     + '<div class="fp-wrap" id="fpWrap">'
@@ -2892,14 +2900,7 @@ function renderFpSection(room) {
     if (frameOpen) html += '</div>';
   }
   html += '<div class="fp-menu" id="fpMenu" hidden></div><div class="fp-info" id="fpInfo" hidden></div>'
-    + '</div>'
-    + '<div class="fp-batch" id="fpBatch" hidden>'
-    + '<span class="small" id="fpBatchCount"></span>'
-    + ['empty', 'idf', 'rack', 'shikra', 'switch', 'none'].map(function (ty) {
-      return '<button type="button" class="btn ghost sm" data-fptype="' + ty + '">' + esc(t(FP_TYPE_KEY[ty])) + '</button>';
-    }).join('')
-    + '<button type="button" class="btn ghost sm" id="fpCancelSel">' + esc(t('fpCancelSel')) + '</button>'
-    + '<button type="button" class="btn sm" id="fpGenElev">' + esc(t('fpGenElev')) + '</button></div>';
+    + '</div>';
   host.innerHTML = html;
   wireFpSection(room, plan);
 }
@@ -2914,7 +2915,7 @@ function fpRefreshSel() {
   var batch = $('fpBatch');
   if (!batch) return;
   var n = fpSelCount();
-  batch.hidden = n < 2;
+  batch.hidden = n < 1;
   var cnt = $('fpBatchCount');
   if (cnt) cnt.textContent = t('webSelectedRacks', { n: n });
 }
@@ -3107,12 +3108,10 @@ function wireFpSection(room, plan) {
       var isRack = C.fpIsRackCell(ty);
       if (e.ctrlKey || e.metaKey) {
         fpHideInfo();
-        if (!isRack) { toast(t('fpCannotMulti'), true); return; }
         if (S.fpSel[name]) delete S.fpSel[name]; else S.fpSel[name] = true;
         S.fpAnchor = name;
       } else if (e.shiftKey && S.fpAnchor) {
         fpHideInfo();
-        if (!isRack) { toast(t('fpCannotMulti'), true); return; }
         var a = S.fpAnchor, b = name;
         var am = /^([A-Za-z]+)(\d+)$/.exec(a), bm = /^([A-Za-z]+)(\d+)$/.exec(b);
         if (!am || !bm) return;
@@ -3121,7 +3120,7 @@ function wireFpSection(room, plan) {
         var r0 = Math.min(aR, bR), r1 = Math.max(aR, bR), c0 = Math.min(aC, bC), c1 = Math.max(aC, bC);
         for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
           var nm = C.fpCellName(r, c - 1);
-          if (C.fpIsRackCell(fpCellType(plan, nm))) S.fpSel[nm] = true;
+          S.fpSel[nm] = true;
         }
       } else {
         S.fpSel = {};
