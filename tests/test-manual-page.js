@@ -209,11 +209,13 @@ const roomOf = (window, id) => mirror(window).projects[0].data.rooms.filter(r =>
   ctrlClick(doc.querySelector('[data-cell="A02"]'));
   await waitFor(window, () => !doc.querySelector('#fpBatch').hidden, 'batch bar appears on multi-select');
   ok('Ctrl+click multi-selects two rack cells and shows the batch bar', true);
-  // IDF cell cannot be multi-selected
+  // empty/IDF cells can multi-select too (batch type-setting)
   ctrlClick(doc.querySelector('[data-cell="B02"]'));
-  await waitFor(window, () => doc.querySelector('#toast') && !doc.querySelector('#toast').hidden, 'cannot-multi toast');
-  ok('Ctrl+click on an IDF cell shows 不能多选 and does not select it',
-    doc.querySelector('#toast').textContent.includes('不能多选') && !doc.querySelector('[data-cell="B02"].sel'));
+  await waitFor(window, () => doc.querySelector('[data-cell="B02"].sel'), 'IDF cell multi-selected');
+  ok('Ctrl+click multi-selects an IDF cell', true);
+  ctrlClick(doc.querySelector('[data-cell="B03"]'));
+  await waitFor(window, () => doc.querySelector('[data-cell="B03"].sel'), 'empty cell multi-selected');
+  ok('Ctrl+click multi-selects an empty cell', !!doc.querySelector('[data-cell="B03"].fp-empty.sel'));
   // select A02 -> ··· appears top-right -> type menu: change A02 to Shikra
   click(doc.querySelector('[data-cell="A02"]'));
   await waitFor(window, () => doc.querySelector('[data-cell="A02"].show-dots'), 'dots button on selected cell');
