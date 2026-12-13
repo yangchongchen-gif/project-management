@@ -664,6 +664,8 @@ function uploadSplitTree(store) {
   var manifest = {};
   var chain = Promise.resolve();
   files.forEach(function (f) {
+    var man0 = (S.meta.splitManifest || {})[f.path];
+    if (man0 && man0.fileId && man0.hash === C.splitHash(f.json)) { manifest[f.path] = man0; return; }
     chain = chain.then(function () {
       var parts = f.path.split('/');
       var fileName = parts.pop();
@@ -671,7 +673,7 @@ function uploadSplitTree(store) {
         var text = JSON.stringify(f.json);
         var existing = (S.meta.splitManifest || {})[f.path];
         return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, existing ? existing.fileId : null).then(function (up) {
-          manifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.hashContent(text) };
+          manifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.splitHash(f.json) };
         });
       });
     });
@@ -754,7 +756,7 @@ function openSplitDatasetInner(cand) {
       if (!store) throw new Error('split merge failed');
       var manifest = {};
       files.forEach(function (f) {
-        manifest[f.path] = { fileId: f.id, remoteModifiedTime: Date.parse(f.modifiedTime) || 0, hash: C.hashContent(JSON.stringify(f.json)) };
+        manifest[f.path] = { fileId: f.id, remoteModifiedTime: Date.parse(f.modifiedTime) || 0, hash: C.splitHash(f.json) };
       });
       finishSplitAdopt(store, manifest);
       enterBoard();
@@ -777,14 +779,14 @@ function trySplitFastOpen() {
       var man = manifest[path], rem = remoteByPath[path];
       var remoteChanged = !man || (Date.parse(rem.modifiedTime) || 0) !== man.remoteModifiedTime;
       var lf = localByPath[path];
-      var localChanged = !lf || !man || C.hashContent(JSON.stringify(lf.json)) !== man.hash;
+      var localChanged = !lf || !man || C.splitHash(lf.json) !== man.hash;
       if (remoteChanged && localChanged && lf) conflicts.push(path);
       else if (remoteChanged) toPull.push(path);
     });
     Object.keys(localByPath).forEach(function (path) {
       var man = manifest[path];
       if (!remoteByPath[path]) { toPush.push(path); return; }
-      if (man && C.hashContent(JSON.stringify(localByPath[path].json)) !== man.hash && toPull.indexOf(path) < 0 && conflicts.indexOf(path) < 0) toPush.push(path);
+      if (man && C.splitHash(localByPath[path].json) !== man.hash && toPull.indexOf(path) < 0 && conflicts.indexOf(path) < 0) toPush.push(path);
     });
     if (isRO()) toPush = [];
     if (!toPull.length && !toPush.length && !conflicts.length) {
@@ -803,7 +805,7 @@ function trySplitFastOpen() {
           return driveDownload(f.id).then(function (text) {
             var json = null; try { json = JSON.parse(text); } catch (e) { /* ignore */ }
             if (conflicts.indexOf(f.path) >= 0 && json) {
-              var localSaved = (localByPath[f.path] && localByPath[f.path].json.savedAt) || 0;
+              var localSaved = S.meta.localModifiedAt || 0;
               if (!isRO() && localSaved >= (Date.parse(f.modifiedTime) || 0)) {
                 toPush.push(f.path);
                 return { path: f.path, json: localByPath[f.path].json, id: f.id, modifiedTime: f.modifiedTime };
@@ -831,7 +833,7 @@ function trySplitFastOpen() {
       }
       var man2 = {};
       tree.forEach(function (f) { man2[f.path] = { fileId: f.id, remoteModifiedTime: Date.parse(f.modifiedTime) || 0, hash: manifest[f.path] ? manifest[f.path].hash : '' }; });
-      (pulledFiles || []).forEach(function (f) { if (man2[f.path]) man2[f.path].hash = C.hashContent(JSON.stringify(f.json)); });
+      (pulledFiles || []).forEach(function (f) { if (man2[f.path]) man2[f.path].hash = C.splitHash(f.json); });
       S.meta.splitManifest = man2; saveMeta(); setSyncStatus('synced'); enterBoard(); return true;
     });
   }).catch(function (err) { if (err && err.reauth) throw err; return false; });
@@ -845,7 +847,7 @@ function pushSplit() {
   files.forEach(function (f) { byPath[f.path] = f; });
   var changed = files.filter(function (f) {
     var man = manifest[f.path];
-    return !man || man.hash !== C.hashContent(JSON.stringify(f.json));
+    return !man || man.hash !== C.splitHash(f.json);
   });
   var removed = Object.keys(manifest).filter(function (path) { return !byPath[path]; });
   if (!changed.length && !removed.length) { setSyncStatus('synced'); return Promise.resolve(); }
@@ -860,7 +862,7 @@ function pushSplit() {
         var text = JSON.stringify(f.json);
         var man = newManifest[f.path];
         return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, man ? man.fileId : null).then(function (up) {
-          newManifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.hashContent(text) };
+          newManifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.splitHash(f.json) };
         });
       });
     });

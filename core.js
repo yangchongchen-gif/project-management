@@ -44,6 +44,16 @@
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8);
   }
+  /* Split-file content hash EXCLUDING savedAt: splitStore stamps savedAt=now
+     on every serialization, so hashing the raw JSON made every file look
+     locally-changed on every sync; the side syncing last then overwrote all
+     room files (clobbering board batchStatus dragged on the other side). */
+  function splitHash(json) {
+    if (!json || typeof json !== 'object') return hashContent(JSON.stringify(json));
+    var copy = {};
+    Object.keys(json).forEach(function (k) { if (k !== 'savedAt') copy[k] = json[k]; });
+    return hashContent(JSON.stringify(copy));
+  }
   function decideSync(input) {
     if (!input || !input.connected) return { action: 'none', winner: null };
     var localChanged = input.lastSyncHash == null || input.localHash !== input.lastSyncHash;
@@ -1758,7 +1768,7 @@
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
     DRIVE_FOLDER_NAME: DRIVE_FOLDER_NAME, DRIVE_FILE_NAME: DRIVE_FILE_NAME, SYNC_STATUS: SYNC_STATUS,
-    hashContent: hashContent, decideSync: decideSync, conflictCopyName: conflictCopyName,
+    hashContent: hashContent, splitHash: splitHash, decideSync: decideSync, conflictCopyName: conflictCopyName,
     nextRetryDelay: nextRetryDelay, classifyAuthError: classifyAuthError,
     emptyData: emptyData, normalizeDevice: normalizeDevice, normalizeData: normalizeData,
     normalizeStore: normalizeStore, isStoreJson: isStoreJson, projectSummary: projectSummary,
