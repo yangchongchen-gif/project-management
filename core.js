@@ -54,6 +54,29 @@
     Object.keys(json).forEach(function (k) { if (k !== 'savedAt') copy[k] = json[k]; });
     return hashContent(JSON.stringify(copy));
   }
+
+  /* Room-doc conflict merge: when both sides changed the same room file,
+     whole-file winner-takes-all loses the loser's board status / floor plan
+     (localModifiedAt is bumped by trivial auto-saves like floor-plan cell
+     backfill on room open, so the stale side often "wins"). Merge instead:
+     racks/devices from the winner, but batchStatus/batchInstaller/settledAt/
+     batchTeamNote are unioned (a key present on only one side survives; both
+     present and differing -> winner), and floorPlan survives if either side
+     has one (both present and differing -> winner). */
+  function mergeRoomDocJson(local, remote, winner) {
+    if (!local || !remote || local.kind !== 'lt-split-room' || remote.kind !== 'lt-split-room') return null;
+    var win = winner === 'remote' ? remote : local;
+    var lose = winner === 'remote' ? local : remote;
+    var out = clone(win);
+    ['batchStatus', 'batchInstaller', 'settledAt', 'batchTeamNote'].forEach(function (k) {
+      var merged = clone(lose[k] || {});
+      Object.keys(win[k] || {}).forEach(function (key) { merged[key] = win[k][key]; });
+      out[k] = merged;
+    });
+    var winFp = win.room && win.room.floorPlan, loseFp = lose.room && lose.room.floorPlan;
+    if (!winFp && loseFp && out.room) out.room.floorPlan = clone(loseFp);
+    return out;
+  }
   function decideSync(input) {
     if (!input || !input.connected) return { action: 'none', winner: null };
     var localChanged = input.lastSyncHash == null || input.localHash !== input.lastSyncHash;
@@ -1768,7 +1791,7 @@
   return {
     clone: clone, esc: esc, pad2: pad2, today: today, now: now, uid: uid, datedName: datedName,
     DRIVE_FOLDER_NAME: DRIVE_FOLDER_NAME, DRIVE_FILE_NAME: DRIVE_FILE_NAME, SYNC_STATUS: SYNC_STATUS,
-    hashContent: hashContent, splitHash: splitHash, decideSync: decideSync, conflictCopyName: conflictCopyName,
+    hashContent: hashContent, splitHash: splitHash, mergeRoomDocJson: mergeRoomDocJson, decideSync: decideSync, conflictCopyName: conflictCopyName,
     nextRetryDelay: nextRetryDelay, classifyAuthError: classifyAuthError,
     emptyData: emptyData, normalizeDevice: normalizeDevice, normalizeData: normalizeData,
     normalizeStore: normalizeStore, isStoreJson: isStoreJson, projectSummary: projectSummary,

@@ -196,6 +196,12 @@ function checkReadOnly() {
 /* Every data mutation funnels through here: persist locally + schedule a Drive push. */
 function saveStore() {
   writeLocalMirror();
+  /* No-op saves (auto backfills, re-renders) must not bump localModifiedAt:
+     it decides sync conflicts, and a trivial save made the stale side win
+     over the other app's dragged board status / floor plan. */
+  var h = C.hashContent(JSON.stringify(S.store));
+  if (h === S.meta.lastLocalHash) return;
+  S.meta.lastLocalHash = h;
   S.meta.localModifiedAt = Date.now();
   saveMeta();
   schedulePush();
@@ -805,12 +811,26 @@ function trySplitFastOpen() {
           return driveDownload(f.id).then(function (text) {
             var json = null; try { json = JSON.parse(text); } catch (e) { /* ignore */ }
             if (conflicts.indexOf(f.path) >= 0 && json) {
-              var localSaved = S.meta.localModifiedAt || 0;
-              if (!isRO() && localSaved >= (Date.parse(f.modifiedTime) || 0)) {
-                toPush.push(f.path);
-                return { path: f.path, json: localByPath[f.path].json, id: f.id, modifiedTime: f.modifiedTime };
+              var localJson = localByPath[f.path].json;
+              /* Identical content (e.g. manifest hash from before splitHash):
+                 not a real conflict — adopt remote, push nothing. */
+              if (C.splitHash(localJson) === C.splitHash(json)) {
+                return { path: f.path, json: json, id: f.id, modifiedTime: f.modifiedTime };
               }
-              var loserText = JSON.stringify(localByPath[f.path].json);
+              var localSaved = S.meta.localModifiedAt || 0;
+              var winner = (!isRO() && localSaved >= (Date.parse(f.modifiedTime) || 0)) ? 'local' : 'remote';
+              /* Room files merge field-wise so board status / floor plan from
+                 the losing side survives instead of reverting to backlog. */
+              var mergedRoom = C.mergeRoomDocJson(localJson, json, winner);
+              if (mergedRoom) {
+                if (!isRO() && C.splitHash(mergedRoom) !== C.splitHash(json)) toPush.push(f.path);
+                return { path: f.path, json: mergedRoom, id: f.id, modifiedTime: f.modifiedTime };
+              }
+              if (winner === 'local') {
+                toPush.push(f.path);
+                return { path: f.path, json: localJson, id: f.id, modifiedTime: f.modifiedTime };
+              }
+              var loserText = JSON.stringify(localJson);
               var base = f.path.split('/').pop();
               driveUploadMultipart({ name: C.conflictCopyName(base, new Date()), parents: [f.folderId] }, loserText, null).catch(function () { /* best-effort */ });
             }
@@ -838,6 +858,25 @@ function trySplitFastOpen() {
     });
   }).catch(function (err) { if (err && err.reauth) throw err; return false; });
 }
+
+/* Adopt merged room status/floor plan into the live store after a push-merge. */
+function applyMergedRoom(merged) {
+  if (!S.store || !merged) return;
+  S.store.projects.forEach(function (p) {
+    if (p.id !== merged.projectId) return;
+    (p.data.rooms || []).forEach(function (room) {
+      if (room.id !== merged.roomId) return;
+      room.batchStatus = merged.batchStatus || {};
+      room.batchInstaller = merged.batchInstaller || {};
+      room.settledAt = merged.settledAt || {};
+      room.batchTeamNote = merged.batchTeamNote || {};
+      if (merged.room && merged.room.floorPlan) room.floorPlan = merged.room.floorPlan;
+    });
+  });
+  writeLocalMirror();
+  S.meta.lastLocalHash = C.hashContent(JSON.stringify(S.store));
+  if (S.screen && S.screen.name === 'board') renderBoard();
+}
 function pushSplit() {
   if (isRO()) return Promise.resolve();
   if (!S.store || !S.meta.folderId) return Promise.resolve();
@@ -858,11 +897,36 @@ function pushSplit() {
   changed.forEach(function (f) {
     chain = chain.then(function () {
       var parts = f.path.split('/'); var fileName = parts.pop();
-      return ensurePath(S.meta.folderId, parts, cache).then(function (parentId) {
-        var text = JSON.stringify(f.json);
-        var man = newManifest[f.path];
-        return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, man ? man.fileId : null).then(function (up) {
-          newManifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.splitHash(f.json) };
+      var man = newManifest[f.path];
+      /* Never blind-overwrite: if the remote file moved since our manifest
+         (other app dragged a card / edited the floor plan), merge room
+         docs field-wise first so their status/plan is not clobbered by
+         our stale copy, and adopt the merged status/plan locally. */
+      var pre = Promise.resolve(f.json);
+      if (man && man.fileId) {
+        pre = driveGetMeta(man.fileId).then(function (fm) {
+          var remoteMt = Date.parse(fm.modifiedTime) || 0;
+          if (!remoteMt || remoteMt === man.remoteModifiedTime) return f.json;
+          return driveDownload(man.fileId).then(function (text) {
+            var remote = null; try { remote = JSON.parse(text); } catch (e) { /* ignore */ }
+            if (!remote) return f.json;
+            if (C.splitHash(remote) === C.splitHash(f.json)) return null; /* already same */
+            var mergedRoom = C.mergeRoomDocJson(f.json, remote, 'local');
+            if (mergedRoom) { applyMergedRoom(mergedRoom); return mergedRoom; }
+            return f.json;
+          }).catch(function () { return f.json; });
+        }).catch(function () { return f.json; });
+      }
+      return pre.then(function (jsonToPush) {
+        if (!jsonToPush) {
+          newManifest[f.path] = { fileId: man.fileId, remoteModifiedTime: man.remoteModifiedTime, hash: C.splitHash(f.json) };
+          return null;
+        }
+        return ensurePath(S.meta.folderId, parts, cache).then(function (parentId) {
+          var text = JSON.stringify(jsonToPush);
+          return driveUploadMultipart({ name: fileName, parents: [parentId] }, text, man ? man.fileId : null).then(function (up) {
+            newManifest[f.path] = { fileId: up.id, remoteModifiedTime: Date.parse(up.modifiedTime) || Date.now(), hash: C.splitHash(jsonToPush) };
+          });
         });
       });
     });
