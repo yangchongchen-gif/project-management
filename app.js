@@ -4591,6 +4591,8 @@ function renderPortQuery() {
       + '<button type="button" class="btn" id="pqPrintBtn">' + esc(t('pqPrintPreviewBtn')) + '</button>'
       + '<button type="button" class="btn" id="pqLabelBtn">' + esc(t('webExportLabelDoc')) + '</button></div>'
       + '<div class="toolbar taskbar2">'
+      + '<select class="inp" id="pqFRoom"><option value="">' + esc(t('settleFilterAll')) + '</option>'
+      + d.rooms.filter(function (r) { return r.siteId === pq.siteId; }).map(function (r) { return '<option value="' + esc(r.id) + '"' + (pq.roomId === r.id ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('') + '</select>'
       + '<select class="inp" id="pqFMode"><option value="rack"' + (f.mode !== 'device' ? ' selected' : '') + '>' + esc(t('webFilterRackPos')) + '</option><option value="device"' + (f.mode === 'device' ? ' selected' : '') + '>' + esc(t('webFilterDeviceName')) + '</option></select>'
       + '<select class="inp" id="pqFValue"><option value="">' + esc(t('settleFilterAll')) + '</option>' + valOpts + '</select>'
       + '<input type="text" id="pqFRange" placeholder="A1-A4" value="' + esc(f.range || '') + '" style="width:110px"' + (f.mode === 'device' ? ' disabled' : '') + '>'
@@ -4628,6 +4630,7 @@ function renderPortQuery() {
       bindPqCells(wrap);
     });
     $('pqAutoNum').addEventListener('change', function () { pq.autoNum = this.checked; renderPortQuery(); });
+    $('pqFRoom').addEventListener('change', function () { pq.roomId = this.value || null; renderPortQuery(); });
     $('pqFMode').addEventListener('change', function () {
       pq.filter = { mode: this.value, value: '', range: '' };
       renderPortQuery();
