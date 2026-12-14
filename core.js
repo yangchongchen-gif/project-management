@@ -390,6 +390,33 @@
     data.rooms.push(room);
     return room;
   }
+  /* Parse add-rack input: single names, ranges (N1-N15), comma/space lists.
+     Returns {names:[...]} normalized zero-padded, or {error:true}. */
+  function parseRackInput(input) {
+    var parts = String(input || '').split(/[,，\s]+/).filter(Boolean);
+    if (!parts.length) return { error: true };
+    var names = [], seen = {};
+    for (var i = 0; i < parts.length; i++) {
+      var m = /^([A-Za-z]+)(\d+)\s*-\s*([A-Za-z]*)(\d+)$/.exec(parts[i]);
+      if (m) {
+        var row = m[1].toUpperCase();
+        if (m[3] && m[3].toUpperCase() !== row) return { error: true };
+        var a = parseInt(m[2], 10), b = parseInt(m[4], 10);
+        if (!(a >= 1 && b >= a && b - a < 500)) return { error: true };
+        for (var n = a; n <= b; n++) {
+          var nm = row + (n < 10 ? '0' + n : '' + n);
+          if (!seen[nm]) { seen[nm] = 1; names.push(nm); }
+        }
+      } else {
+        var s2 = /^([A-Za-z]+)(\d+)$/.exec(parts[i]);
+        if (!s2) return { error: true };
+        var num = parseInt(s2[2], 10);
+        var nm2 = s2[1].toUpperCase() + (num < 10 ? '0' + num : '' + num);
+        if (!seen[nm2]) { seen[nm2] = 1; names.push(nm2); }
+      }
+    }
+    return { names: names };
+  }
   function addRack(room, name) {
     name = String(name || '').trim();
     if (!name || findRack(room, name)) return null;
@@ -1797,7 +1824,7 @@
     normalizeStore: normalizeStore, isStoreJson: isStoreJson, projectSummary: projectSummary,
     ensureSites: ensureSites, siteById: siteById, roomById: roomById, roomStats: roomStats,
     findRack: findRack, findDevice: findDevice, overlap: overlap, exactDup: exactDup,
-    libU: libU, libRemember: libRemember, addRoom: addRoom, addRack: addRack, addDevice: addDevice,
+    libU: libU, libRemember: libRemember, addRoom: addRoom, addRack: addRack, parseRackInput: parseRackInput, addDevice: addDevice,
     allRecords: allRecords, segments: segments, isNew: isNew,
     endpointNorm: endpointNorm, psuParse: psuParse, psuKey: psuKey, devPsuFields: devPsuFields,
     psuFieldName: psuFieldName, conflictGroups: conflictGroups, conflictMap: conflictMap,

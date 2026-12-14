@@ -1740,9 +1740,9 @@ function openProject(id) {
   saveStore();
   renderProject();
 }
-function textPromptModal(title, label, initial, onOk) {
+function textPromptModal(title, label, initial, onOk, placeholder) {
   var box = openModal(modalHead(title)
-    + '<div class="frow"><label>' + esc(label) + '</label><input type="text" id="tpInput" value="' + esc(initial || '') + '"></div>'
+    + '<div class="frow"><label>' + esc(label) + '</label><input type="text" id="tpInput" placeholder="' + esc(placeholder || '') + '" value="' + esc(initial || '') + '"></div>'
     + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
     + '<button type="button" class="btn" id="tpOk">' + esc(t('ok')) + '</button></div>');
   var inp = box.querySelector('#tpInput');
@@ -2824,10 +2824,16 @@ function renderRoom(roomId) {
   $('rmAddRack').addEventListener('click', function () {
     textPromptModal(t('elevAddRackTitle'), t('elevFldRack'), '', function (name) {
       if (!name) return;
-      if (C.findRack(room, name)) { toast(t('elevErrRackDup', { name: name }), true); return; }
-      C.addRack(room, name);
-      saveStore(); renderRoom(room.id);
-    });
+      var parsed = C.parseRackInput(name);
+      if (parsed.error) { toast(t('webRackRangeErr'), true); return; }
+      var added = 0, skipped = 0;
+      parsed.names.forEach(function (nm) {
+        if (C.findRack(room, nm)) skipped++;
+        else { C.addRack(room, nm); added++; }
+      });
+      if (added) { saveStore(); renderRoom(room.id); }
+      toast(t('webRackAdded', { n: added, s: skipped }), !added);
+    }, t('webRackRangeHint'));
   });
   $('rmImport').addEventListener('click', function () { openImportWizard(room.id); });
   $('rmExtract').addEventListener('click', openExtractModal);
