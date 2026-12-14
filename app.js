@@ -1904,7 +1904,7 @@ function boardNewProject() {
       var chain = resolveProjSite(box, curProj);
       if (!chain) { toast(t('webNewLevel'), true); return; }
       saveStore();
-      var installDate = C.parseFilenameDate(file.name) || C.today();
+      var installDate = C.parseFilenameDate(file.name) || null; /* else file date in wizard */
       closeModal();
       openImportWizard(null, { file: file, installDate: installDate, siteId: chain.site.id });
     });
@@ -3936,7 +3936,8 @@ function wizProcessFile(file, targetRoomId, installDate, siteId) {
         confirmModal(t('webWizTitle'), t('webDevSheetMsg'), t('ok'), function () { devSheetImport(dm); });
         return;
       }
-      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, presetSiteId: siteId || null, sheetName: wb.SheetNames[0], headerIdx: detectHeaderIdx(sheetAoa(wb.Sheets[wb.SheetNames[0]])), map: null, step: 'sheet', installDate: installDate || null, sel: [wb.SheetNames[0]], saved: {}, mapIdx: 0, consts: {} };
+      var fileDate = installDate || C.parseFilenameDate(file.name) || (file.lastModified ? (function (dt) { return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); })(new Date(file.lastModified)) : C.today());
+      W = { wb: wb, fileName: file.name, targetRoomId: targetRoomId || null, presetSiteId: siteId || null, sheetName: wb.SheetNames[0], headerIdx: detectHeaderIdx(sheetAoa(wb.Sheets[wb.SheetNames[0]])), map: null, step: 'sheet', installDate: fileDate, sel: [wb.SheetNames[0]], saved: {}, mapIdx: 0, consts: {} };
       wizRender();
     };
     reader.readAsArrayBuffer(file);
@@ -4136,6 +4137,7 @@ function wizRender() {
       + '<div class="frow" id="wzSiteRow"><label>' + esc(t('elevAddSiteTitle')) + '</label><select class="inp" id="wzSite">' + siteOpts + '</select></div>'
       + '<div class="frow"><label>' + esc(t('webWizTotalU')) + '</label><input type="number" id="wzTotalU" value="' + (targetRoom ? targetRoom.totalU : 48) + '" min="1"></div>'
       + '<div class="frow"><label>' + esc(t('webWizTeam')) + '</label><input type="text" id="wzTeam" value="" list="wzTeamList" autocomplete="off">' + teamDatalist('wzTeamList') + '</div>'
+      + '<div class="frow"><label>' + esc(t('elevFldInstallDate')) + '</label><input type="date" id="wzDate" value="' + esc(W.installDate || C.today()) + '"></div>'
       + '<div class="mfoot"><button type="button" class="btn ghost" id="wzBack2">' + esc(t('back')) + '</button>'
       + '<button type="button" class="btn" id="wzRun">' + esc(t('webWizStart')) + '</button></div>');
     var roomSel = box3.querySelector('#wzRoomSel');
@@ -4153,6 +4155,7 @@ function wizRender() {
     box3.querySelector('#wzRun').addEventListener('click', function () {
       W.totalU = parseInt(box3.querySelector('#wzTotalU').value, 10) || 48;
       W.team = box3.querySelector('#wzTeam').value.trim();
+      W.installDate = box3.querySelector('#wzDate').value || W.installDate || C.today();
       var v = roomSel.value;
       var siteSel = box3.querySelector('#wzSite');
       if (v === '__auto__') { W.roomMode = 'auto'; W.siteId = siteSel ? siteSel.value : null; W.roomName = ''; }
