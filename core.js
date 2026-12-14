@@ -832,7 +832,9 @@
     });
     ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (key) {
       var cols = [];
-      contexts.forEach(function (c, i) { if (c.replace(/\s+/g, '').indexOf(key) >= 0) cols.push(i); });
+      var label = 'psu' + (parseInt(key.slice(3), 10) - 1); /* PSU0-based headers */
+      contexts.forEach(function (c, i) { if (c.replace(/\s+/g, '').indexOf(label) >= 0) cols.push(i); });
+      if (!cols.length) contexts.forEach(function (c, i) { if (c.replace(/\s+/g, '').indexOf(key) >= 0) cols.push(i); });
       m[key + 'Rack'] = pickFrom(cols, function (h) { return h.indexOf('rack') >= 0 || h.indexOf('loc') >= 0 || h.indexOf('机柜') >= 0; });
       m[key + 'Rpdu'] = pickFrom(cols, function (h) { return h.indexOf('rpdu') >= 0; });
       m[key + 'Port'] = pickFrom(cols, function (h) { return h.indexOf('port') >= 0 || h.indexOf('端口') >= 0; });

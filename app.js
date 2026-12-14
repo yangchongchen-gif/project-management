@@ -4037,9 +4037,10 @@ function wizRender() {
       slots.push([ep + 'Port', ep.toUpperCase() + ' · ' + t('elevFldPort')]);
     });
     ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (f) {
-      slots.push([f + 'Rack', f.toUpperCase() + ' · ' + t('elevFldRack')]);
-      slots.push([f + 'Rpdu', f.toUpperCase() + ' · RPDU']);
-      slots.push([f + 'Port', f.toUpperCase() + ' · ' + t('elevFldPort')]);
+      var lbl = 'PSU' + (parseInt(f.slice(3), 10) - 1);
+      slots.push([f + 'Rack', lbl + ' · ' + t('elevFldRack')]);
+      slots.push([f + 'Rpdu', lbl + ' · RPDU']);
+      slots.push([f + 'Port', lbl + ' · ' + t('elevFldPort')]);
     });
     var BASE_SLOTS = ['rack', 'ru', 'model', 'height', 'room', 'set'];
     function colOpts(cur, slot) {
