@@ -4859,6 +4859,13 @@ function renderSummary() {
     if (range && (r.dev.installDate < range.from || r.dev.installDate > range.to)) return false;
     return true;
   });
+  var shikraList = [];
+  d.rooms.forEach(function (room) {
+    if (f.roomId && room.id !== f.roomId) return;
+    var cells = (room.floorPlan && room.floorPlan.cells) || {};
+    Object.keys(cells).forEach(function (nm) { if (cells[nm] === 'shikra') shikraList.push(room.name + ' ' + nm); });
+  });
+  shikraList.sort();
   var sum = C.summaryFrom(d, recs);
   // when filters are active, room/rack/capacity totals follow the filtered records (desktop filtered mode)
   var active = !!(f.roomId || f.model || f.setSize > 0 || range);
@@ -4890,7 +4897,7 @@ function renderSummary() {
   var html = '<div class="crumbs"><span data-nav="project" style="cursor:pointer">' + esc(proj().name) + '</span> › <b>' + esc(t('webSummary')) + '</b></div>'
     + '<div class="toolbar taskbar">'
     + '<label class="small">' + esc(t('elevFldRoom')) + '</label>' + sel('sumRoom', f.roomId, [{ v: '', l: t('settleFilterAll') }].concat(d.rooms.map(function (r) { return { v: r.id, l: r.name }; })))
-    + '<label class="small">' + esc(t('elevFldModel')) + '</label>' + sel('sumModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.sort().map(function (m) { return { v: m, l: m }; })))
+    + '<label class="small">' + esc(t('elevFldModel')) + '</label>' + sel('sumModel', f.model, [{ v: '', l: t('settleFilterAll') }].concat(models.sort().map(function (m) { return { v: m, l: m }; })).concat([{ v: '__shikra__', l: 'Shikra Rack' }]))
     + '<label class="small">' + esc(t('webSetSizeFilter')) + '</label>' + sel('sumSet', f.setSize, [{ v: 0, l: t('webAllSizes') }].concat(sizes.map(function (s) { return { v: s, l: s + 'RS' }; })))
     + '<label class="small">' + esc(t('elevFldInstallDate')) + '</label>' + sel('sumPreset', f.preset, [
       { v: 'all', l: t('settleFilterAll') }, { v: 'week', l: t('elevFilterWeek') }, { v: 'lastWeek', l: t('elevFilterLastWeek') },
@@ -4904,7 +4911,10 @@ function renderSummary() {
     + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t('elevColModel')) + '</th><th>' + esc(t('elevColCount')) + '</th><th>' + esc(t('elevColDone')) + '</th><th>' + esc(t('elevColUndone')) + '</th><th>' + esc(t('elevColUeach')) + '</th><th>' + esc(t('elevColUtotal')) + '</th><th>' + esc(t('elevColWhere')) + '</th></tr></thead><tbody>'
     + sum.byModel.map(function (b) {
       return '<tr><td>' + esc(b.model) + '</td><td>' + b.n + '</td><td>' + b.done + '</td><td>' + b.undone + '</td><td>' + b.uEach + 'U</td><td>' + b.usedU + 'U</td><td>' + esc(Object.keys(b.where).join('、')) + '</td></tr>';
-    }).join('') + '</tbody></table></div>';
+    }).join('')
+    + ((!f.model || f.model === '__shikra__') && shikraList.length
+      ? '<tr><td>Shikra Rack</td><td>' + shikraList.length + '</td><td>-</td><td>-</td><td>-</td><td>-</td><td>' + esc(shikraList.join('、')) + '</td></tr>' : '')
+    + '</tbody></table></div>';
   $('screen').innerHTML = html;
   $('screen').querySelector('[data-nav="project"]').addEventListener('click', renderProject);
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(this); renderSummary(); }); }
