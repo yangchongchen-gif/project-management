@@ -4011,6 +4011,17 @@ function wizRender() {
       var saved = savedFp || (d.maps && d.maps[W.sheetName]);
       W.mapFromFp = !!savedFp;
       W.map = saved ? C.fullEpMap(saved) : C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
+      /* Saved map from before PSU3-PSU6 existed: if the sheet clearly has
+         PSU3+ groups, take all PSU slots from the guess (old saved PSU1/2
+         pointed at the wrong groups). */
+      if (saved) {
+        var gm = C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
+        if (gm.psu3Rack >= 0 && !(W.map.psu3Rack >= 0)) {
+          ['psu1','psu2','psu3','psu4','psu5','psu6'].forEach(function (f) {
+            ['Rack','Rpdu','Port'].forEach(function (p) { W.map[f + p] = gm[f + p]; });
+          });
+        }
+      }
       // ensure all slots exist
       var full = C.emptyEpMap({ rack: -1, ru: -1, model: -1, height: -1, room: -1, set: -1 });
       Object.keys(full).forEach(function (k) { if (W.map[k] == null) W.map[k] = full[k]; });
