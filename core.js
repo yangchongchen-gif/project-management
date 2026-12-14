@@ -1808,7 +1808,7 @@
       if (ri < 0 || ri >= plan.rows || ci < 0 || ci >= plan.cols) return;
       var nm = fpCellName(ri, ci);
       var cur = plan.cells[nm];
-      if (cur && cur !== 'empty') return;
+      if (cur) return; /* manual type (incl. 空位) sticks; only fill unset cells */
       plan.cells[nm] = (rk.devices && rk.devices.length) ? detectFloorCellType(rk.devices) : 'rack';
       changed = true;
     });
