@@ -4016,7 +4016,7 @@ function wizRender() {
          pointed at the wrong groups). */
       if (saved) {
         var gm = C.guessMap(headers, W.headerIdx > 0 ? aoa[W.headerIdx - 1] : null);
-        if (gm.psu3Rack >= 0 && !(W.map.psu3Rack >= 0)) {
+        if (gm.psu3Rack >= 0) {
           ['psu1','psu2','psu3','psu4','psu5','psu6'].forEach(function (f) {
             ['Rack','Rpdu','Port'].forEach(function (p) { W.map[f + p] = gm[f + p]; });
           });
