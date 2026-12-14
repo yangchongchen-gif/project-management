@@ -1741,6 +1741,20 @@ function openProject(id) {
   renderProject();
 }
 /* 添加机柜两步：输范围 -> 下一步选类型 -> 按类型添加（平面图格子同步类型） */
+/* Known install teams (from devices + batch installers) for autocomplete. */
+function knownTeams() {
+  var d = data(); if (!d) return [];
+  var seen = {}, out = [];
+  function add(v) { v = String(v || '').trim(); if (v && !seen[v]) { seen[v] = 1; out.push(v); } }
+  (d.rooms || []).forEach(function (room) {
+    Object.keys(room.batchInstaller || {}).forEach(function (k) { add(room.batchInstaller[k]); });
+    (room.racks || []).forEach(function (rk) { (rk.devices || []).forEach(function (dev) { add(dev.team); }); });
+  });
+  return out.sort();
+}
+function teamDatalist(id) {
+  return '<datalist id="' + id + '">' + knownTeams().map(function (tm) { return '<option value="' + esc(tm) + '">'; }).join('') + '</datalist>';
+}
 function openAddRackModal(room) {
   var box = openModal(modalHead(t('elevAddRackTitle'))
     + '<div class="frow"><label>' + esc(t('elevFldRack')) + '</label>'
@@ -3482,7 +3496,7 @@ function openAddDevice(roomId, rackName) {
     + '<label style="min-width:40px">U</label><input type="number" id="adU" min="1" value="1"></div>'
     + fldRow('adEth0', t('elevFldEth0'), '') + fldRow('adEth1', t('elevFldEth1'), '') + fldRow('adBmc', t('elevFldBmc'), '')
     + fldRow('adPsu1', t('elevFldPsu1'), '') + fldRow('adPsu2', t('elevFldPsu2'), '')
-    + fldRow('adTeam', t('elevFldTeam'), '')
+    + '<div class="frow"><label>' + esc(t('elevFldTeam')) + '</label><input type="text" id="adTeam" value="" list="adTeamList" autocomplete="off">' + teamDatalist('adTeamList') + '</div>'
     + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
     + '<button type="button" class="btn" id="adOk">' + esc(t('ok')) + '</button></div>');
   var modelInp = box.querySelector('#adModel');
@@ -4121,7 +4135,7 @@ function wizRender() {
       + '<div class="frow" id="wzRoomNameRow" style="display:none"><label>' + esc(t('webWizRoomName')) + '</label><input type="text" id="wzRoomName" value="' + esc(W.sheetName) + '"></div>'
       + '<div class="frow" id="wzSiteRow"><label>' + esc(t('elevAddSiteTitle')) + '</label><select class="inp" id="wzSite">' + siteOpts + '</select></div>'
       + '<div class="frow"><label>' + esc(t('webWizTotalU')) + '</label><input type="number" id="wzTotalU" value="' + (targetRoom ? targetRoom.totalU : 48) + '" min="1"></div>'
-      + '<div class="frow"><label>' + esc(t('webWizTeam')) + '</label><input type="text" id="wzTeam" value=""></div>'
+      + '<div class="frow"><label>' + esc(t('webWizTeam')) + '</label><input type="text" id="wzTeam" value="" list="wzTeamList" autocomplete="off">' + teamDatalist('wzTeamList') + '</div>'
       + '<div class="mfoot"><button type="button" class="btn ghost" id="wzBack2">' + esc(t('back')) + '</button>'
       + '<button type="button" class="btn" id="wzRun">' + esc(t('webWizStart')) + '</button></div>');
     var roomSel = box3.querySelector('#wzRoomSel');
@@ -5067,7 +5081,7 @@ function exportSettleExcel() {
 function openTeamNameDialog(rows) {
   var cur = (proj() && proj().teamName) || '';
   openModal(t('webTeamSettle'),
-    '<div class="frow"><label>' + esc(t('webTeamName')) + '</label><input type="text" id="teamNameInp" value="' + esc(cur) + '" placeholder="' + esc(t('webTeamNamePh')) + '"></div>'
+    '<div class="frow"><label>' + esc(t('webTeamName')) + '</label><input type="text" id="teamNameInp" value="' + esc(cur) + '" placeholder="' + esc(t('webTeamNamePh')) + '" list="tnTeamList" autocomplete="off">' + teamDatalist('tnTeamList') + '</div>'
     + '<div class="mfoot"><button type="button" class="btn ghost" id="tnCancel">' + esc(t('cancel')) + '</button>'
     + '<button type="button" class="btn" id="tnOk">' + esc(t('ok')) + '</button></div>');
   $('tnCancel').addEventListener('click', closeModal);
