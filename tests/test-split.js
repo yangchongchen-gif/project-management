@@ -423,4 +423,35 @@ ok('board status sync: splitHash ignores savedAt, changes with batchStatus, merg
   assert.deepStrictEqual(fpRoom.floorPlan.links, [['A', 'B']], 'floorPlan links retained');
 });
 
+
+ok('room conflict merge: stale local winner keeps remote done status + floor plan; board shows done', () => {
+  const store = bigStore();
+  const files = C.splitStore(store, 1000);
+  const roomFile = files.filter(f => f.json.kind === 'lt-split-room')[0];
+  const date = Object.keys(roomFile.json.batchStatus)[0] || '2026-11-24';
+  /* remote = other app dragged to done + drew floor plan; local = stale, no status, no plan, but "newer" timestamp */
+  const remote = JSON.parse(JSON.stringify(roomFile.json));
+  remote.batchStatus = {}; remote.batchStatus[date] = 'done';
+  remote.room.floorPlan = { cols: 28, rows: 28, door: { wall: 'bottom', pos: 0.28 }, cells: { A01: 'rack' }, links: [] };
+  const local = JSON.parse(JSON.stringify(roomFile.json));
+  local.batchStatus = {}; local.room.floorPlan = null;
+  const merged = C.mergeRoomDocJson(local, remote, 'local');
+  assert.strictEqual(merged.batchStatus[date], 'done', 'remote done survives stale local winner');
+  assert.strictEqual(merged.room.floorPlan.cols, 28, 'remote floorPlan survives');
+  const mergedStore = C.mergeSplitFiles(files.map(f => f === roomFile ? { path: f.path, json: merged } : f));
+  const proj = mergedStore.projects[0];
+  const room = proj.data.rooms.filter(r => r.id === merged.roomId)[0];
+  assert.ok(room.floorPlan && room.floorPlan.cols === 28, 'assembled room has floorPlan');
+  const batches = C.roomBatches(proj, room);
+  assert.ok(batches.some(b => b.date === date && b.status === 'done'), 'board batch in done column');
+  /* reverse: local plan, remote none (ST210 case) */
+  const local2 = JSON.parse(JSON.stringify(roomFile.json));
+  local2.room.floorPlan = { cols: 12, rows: 4, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
+  const remote2 = JSON.parse(JSON.stringify(roomFile.json));
+  remote2.room.floorPlan = null;
+  const merged2 = C.mergeRoomDocJson(local2, remote2, 'remote');
+  assert.strictEqual(merged2.room.floorPlan.cols, 12, 'local floorPlan survives remote winner');
+  assert.strictEqual(C.mergeRoomDocJson({ kind: 'x' }, remote, 'local'), null, 'non-room docs not merged');
+});
+
 console.log('\nSPLIT TESTS: ' + passed + ' passed, 0 failed');
