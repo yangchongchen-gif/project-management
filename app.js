@@ -3003,7 +3003,15 @@ function renderFpSection(room) {
   wireFpSection(room, plan);
 }
 function fpSelCount() { return Object.keys(S.fpSel).filter(function (k) { return S.fpSel[k]; }).length; }
-function fpRefreshSel() {
+function fpSelHasDevices(room) {
+  if (!room) return false;
+  return Object.keys(S.fpSel).some(function (nm) {
+    if (!S.fpSel[nm]) return false;
+    var rk = C.findRack(room, nm);
+    return !!(rk && rk.devices && rk.devices.length);
+  });
+}
+function fpRefreshSel(room) {
   var single = fpSelCount() === 1;
   document.querySelectorAll('#fpWrap .fp-cell').forEach(function (cell) {
     var sel = !!S.fpSel[cell.getAttribute('data-cell')];
@@ -3016,6 +3024,9 @@ function fpRefreshSel() {
   batch.hidden = n < 1;
   var cnt = $('fpBatchCount');
   if (cnt) cnt.textContent = t('webSelectedRacks', { n: n });
+  /* Racks with devices cannot change type: grey the type buttons out. */
+  var lock = fpSelHasDevices(room);
+  batch.querySelectorAll('[data-fptype]').forEach(function (b) { b.disabled = lock; });
 }
 function fpSetCellType(room, plan, name, type) {
   plan.cells[name] = type;
@@ -3226,7 +3237,7 @@ function wireFpSection(room, plan) {
         S.fpAnchor = name;
         fpShowInfo(room, plan, wrap, cell, name);
       }
-      fpRefreshSel();
+      fpRefreshSel(room);
     });
     var dots = cell.querySelector('[data-fpdots]');
     if (dots) dots.addEventListener('click', function (e) {
@@ -3236,8 +3247,9 @@ function wireFpSection(room, plan) {
       var name = cell.getAttribute('data-cell');
       var ty = fpCellType(plan, name);
       var menu = $('fpMenu');
+      var rkHasDev = (function () { var rk = C.findRack(room, name); return !!(rk && rk.devices && rk.devices.length); })();
       var opts = ['empty', 'idf', 'rack', 'shikra', 'switch', 'none'].map(function (k) {
-        return '<button type="button" data-fptype="' + k + '"' + (k === ty ? ' class="cur"' : '') + '>' + (k === ty ? '✓ ' : '') + esc(t(FP_TYPE_KEY[k])) + '</button>';
+        return '<button type="button" data-fptype="' + k + '"' + (k === ty ? ' class="cur"' : '') + (rkHasDev ? ' disabled' : '') + '>' + (k === ty ? '✓ ' : '') + esc(t(FP_TYPE_KEY[k])) + '</button>';
       }).join('');
       if (C.fpIsRackCell(ty)) opts += '<button type="button" data-fpelev="1">' + esc(t('fpEnterElev')) + '</button>';
       menu.innerHTML = opts + '<button type="button" class="fp-menu-x" data-fpclose="1">✕</button>';
@@ -3278,7 +3290,7 @@ function wireFpSection(room, plan) {
     batch.querySelector('#fpCancelSel').addEventListener('click', function () {
       S.fpSel = {};
       S.fpAnchor = null;
-      fpRefreshSel();
+      fpRefreshSel(room);
     });
     batch.querySelector('#fpGenElev').addEventListener('click', function () {
       var names = Object.keys(S.fpSel).filter(function (nm) { return S.fpSel[nm] && C.findRack(room, nm); });
@@ -3286,7 +3298,7 @@ function wireFpSection(room, plan) {
       openFloatWin(room, names);
     });
   }
-  fpRefreshSel();
+  fpRefreshSel(room);
 }
 /* After an import, refresh plan cells from the imported devices (auto-detect),
    without overwriting cells the user set to Shikra / IDF / 无柜. */
