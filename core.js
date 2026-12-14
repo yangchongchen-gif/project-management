@@ -432,7 +432,7 @@
       eth0: fields.eth0 || '', eth1: fields.eth1 || '', bmc: fields.bmc || '',
       psu1: fields.psu1 || '', psu2: fields.psu2 || '', extra: fields.extra || {}
     });
-    if (fields.psu3) dev.psu3 = fields.psu3;
+    ['psu3','psu4','psu5','psu6'].forEach(function (k) { if (fields[k]) dev[k] = fields[k]; });
     rack.devices.push(dev);
     return dev;
   }
@@ -728,7 +728,7 @@
     var m = {};
     Object.keys(base || {}).forEach(function (k) { m[k] = base[k]; });
     ['eth0', 'eth1', 'bmc'].forEach(function (ep) { ['Rack', 'Ru', 'Port'].forEach(function (p) { m[ep + p] = -1; }); });
-    ['psu1', 'psu2'].forEach(function (f) { ['Rack', 'Rpdu', 'Port'].forEach(function (p) { m[f + p] = -1; }); });
+    ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (f) { ['Rack', 'Rpdu', 'Port'].forEach(function (p) { m[f + p] = -1; }); });
     return m;
   }
   /* A saved import mapping applied in full: every slot the saved map binds
@@ -830,7 +830,7 @@
       m[key + 'Ru'] = pickFrom(cols, function (h) { return h.indexOf('ru') >= 0 || h.indexOf('起始') >= 0; });
       m[key + 'Port'] = pickFrom(cols, function (h) { return h.indexOf('port') >= 0 || h.indexOf('端口') >= 0; });
     });
-    ['psu1', 'psu2'].forEach(function (key) {
+    ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (key) {
       var cols = [];
       contexts.forEach(function (c, i) { if (c.replace(/\s+/g, '').indexOf(key) >= 0) cols.push(i); });
       m[key + 'Rack'] = pickFrom(cols, function (h) { return h.indexOf('rack') >= 0 || h.indexOf('loc') >= 0 || h.indexOf('机柜') >= 0; });
@@ -854,7 +854,9 @@
         rackName: rackName, model: model, ru: ru, u: u, uSrc: uSrc, setVal: get('set'),
         roomVal: get('room'), team: (teamName || '').trim(), port: '',
         eth0: composeEndpoint(cell, m, 'eth0'), eth1: composeEndpoint(cell, m, 'eth1'), bmc: composeEndpoint(cell, m, 'bmc'),
-        psu1: composePsu(cell, m, 'psu1'), psu2: composePsu(cell, m, 'psu2')
+        psu1: composePsu(cell, m, 'psu1'), psu2: composePsu(cell, m, 'psu2'),
+        psu3: composePsu(cell, m, 'psu3'), psu4: composePsu(cell, m, 'psu4'),
+        psu5: composePsu(cell, m, 'psu5'), psu6: composePsu(cell, m, 'psu6')
       });
     });
     return items;
@@ -885,7 +887,7 @@
       if (base.u == null && it.u != null) { base.u = it.u; base.uSrc = it.uSrc; }
       fillEp(base, it, ['eth0', 'eth1']);
       fillEp(base, it, ['bmc']);
-      fillEp(base, it, ['psu1', 'psu2']);
+      fillEp(base, it, ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6']);
     });
     return out;
   }

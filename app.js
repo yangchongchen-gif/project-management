@@ -322,8 +322,8 @@ function colLetterOf(i) {
 function fmtMapSummary(m) {
   var names = { rack: t('elevFldRack'), ru: t('elevFldRu'), model: t('elevFldModel'), height: t('elevFldHeight'), room: t('elevFldRoom'), set: t('elevFldSet') };
   ['eth0', 'eth1', 'bmc'].forEach(function (ep) { names[ep + 'Rack'] = ep.toUpperCase() + '·' + t('elevFldRack'); names[ep + 'Ru'] = ep.toUpperCase() + '·' + t('elevFldRu'); names[ep + 'Port'] = ep.toUpperCase() + '·' + t('elevFldPort'); });
-  ['psu1', 'psu2'].forEach(function (f) { names[f + 'Rack'] = f.toUpperCase() + '·' + t('elevFldRack'); names[f + 'Rpdu'] = f.toUpperCase() + '·RPDU'; names[f + 'Port'] = f.toUpperCase() + '·' + t('elevFldPort'); });
-  var order = ['rack', 'ru', 'model', 'height', 'room', 'set', 'eth0Rack', 'eth0Ru', 'eth0Port', 'eth1Rack', 'eth1Ru', 'eth1Port', 'bmcRack', 'bmcRu', 'bmcPort', 'psu1Rack', 'psu1Rpdu', 'psu1Port', 'psu2Rack', 'psu2Rpdu', 'psu2Port'];
+  ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (f) { names[f + 'Rack'] = f.toUpperCase() + '·' + t('elevFldRack'); names[f + 'Rpdu'] = f.toUpperCase() + '·RPDU'; names[f + 'Port'] = f.toUpperCase() + '·' + t('elevFldPort'); });
+  var order = ['rack', 'ru', 'model', 'height', 'room', 'set', 'eth0Rack', 'eth0Ru', 'eth0Port', 'eth1Rack', 'eth1Ru', 'eth1Port', 'bmcRack', 'bmcRu', 'bmcPort', 'psu1Rack', 'psu1Rpdu', 'psu1Port', 'psu2Rack', 'psu2Rpdu', 'psu2Port', 'psu3Rack', 'psu3Rpdu', 'psu3Port', 'psu4Rack', 'psu4Rpdu', 'psu4Port', 'psu5Rack', 'psu5Rpdu', 'psu5Port', 'psu6Rack', 'psu6Rpdu', 'psu6Port'];
   return order.filter(function (k) { return m[k] >= 0; }).map(function (k) { return names[k] + '=' + colLetterOf(m[k]); }).join(' · ');
 }
 function fmtEntryTitle(k) {
@@ -4025,7 +4025,7 @@ function wizRender() {
       slots.push([ep + 'Ru', ep.toUpperCase() + ' · ' + t('elevFldRu')]);
       slots.push([ep + 'Port', ep.toUpperCase() + ' · ' + t('elevFldPort')]);
     });
-    ['psu1', 'psu2'].forEach(function (f) {
+    ['psu1', 'psu2', 'psu3', 'psu4', 'psu5', 'psu6'].forEach(function (f) {
       slots.push([f + 'Rack', f.toUpperCase() + ' · ' + t('elevFldRack')]);
       slots.push([f + 'Rpdu', f.toUpperCase() + ' · RPDU']);
       slots.push([f + 'Port', f.toUpperCase() + ' · ' + t('elevFldPort')]);
@@ -4322,7 +4322,7 @@ function wizApply(items, decisions) {
       var keepDone = ex.doneAt;
       Object.assign(ex, C.normalizeDevice({
         id: ex.id, model: it.model, ru: it.ru, u: it.u, installDate: installDate, doneAt: keepDone,
-        team: it.team, port: it.port, batch: batch, eth0: it.eth0, eth1: it.eth1, bmc: it.bmc, psu1: it.psu1, psu2: it.psu2, extra: {}
+        team: it.team, port: it.port, batch: batch, eth0: it.eth0, eth1: it.eth1, bmc: it.bmc, psu1: it.psu1, psu2: it.psu2, psu3: it.psu3, psu4: it.psu4, psu5: it.psu5, psu6: it.psu6, extra: {}
       }));
       replaced++;
       return;
