@@ -1740,6 +1740,45 @@ function openProject(id) {
   saveStore();
   renderProject();
 }
+/* 添加机柜两步：输范围 -> 下一步选类型 -> 按类型添加（平面图格子同步类型） */
+function openAddRackModal(room) {
+  var box = openModal(modalHead(t('elevAddRackTitle'))
+    + '<div class="frow"><label>' + esc(t('elevFldRack')) + '</label>'
+    + '<input type="text" id="arInput" placeholder="' + esc(t('webRackRangeHint')) + '"></div>'
+    + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
+    + '<button type="button" class="btn" id="arNext">' + esc(t('webNext')) + '</button></div>');
+  var inp = box.querySelector('#arInput'); inp.focus();
+  function next() {
+    var parsed = C.parseRackInput(inp.value.trim());
+    if (parsed.error) { toast(t('webRackRangeErr'), true); return; }
+    var types = ['rack', 'shikra', 'switch', 'idf', 'empty', 'none'];
+    box.innerHTML = modalHead(t('elevAddRackTitle'))
+      + '<p>' + esc(t('webRackTypeAsk', { list: parsed.names.join(', ') })) + '</p>'
+      + '<div class="fp-batch" style="display:flex">' + types.map(function (ty) {
+          return '<button type="button" class="btn ghost sm" data-artype="' + ty + '">' + esc(t(FP_TYPE_KEY[ty])) + '</button>';
+        }).join('') + '</div>'
+      + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button></div>';
+    box.querySelectorAll('[data-artype]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ty = b.getAttribute('data-artype');
+        var added = 0, skipped = 0;
+        parsed.names.forEach(function (nm) {
+          if (C.findRack(room, nm)) skipped++;
+          else { C.addRack(room, nm); added++; }
+          if (room.floorPlan) {
+            room.floorPlan.cells = room.floorPlan.cells || {};
+            room.floorPlan.cells[nm] = ty;
+          }
+        });
+        closeModal();
+        saveStore(); renderRoom(room.id);
+        toast(t('webRackAdded', { n: added, s: skipped }), !added);
+      });
+    });
+  }
+  box.querySelector('#arNext').addEventListener('click', next);
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') next(); });
+}
 function textPromptModal(title, label, initial, onOk, placeholder) {
   var box = openModal(modalHead(title)
     + '<div class="frow"><label>' + esc(label) + '</label><input type="text" id="tpInput" placeholder="' + esc(placeholder || '') + '" value="' + esc(initial || '') + '"></div>'
@@ -2821,20 +2860,7 @@ function renderRoom(roomId) {
     });
     $('screen').querySelectorAll('[data-modify]').forEach(function (b) { b.style.display = 'none'; });
   }
-  $('rmAddRack').addEventListener('click', function () {
-    textPromptModal(t('elevAddRackTitle'), t('elevFldRack'), '', function (name) {
-      if (!name) return;
-      var parsed = C.parseRackInput(name);
-      if (parsed.error) { toast(t('webRackRangeErr'), true); return; }
-      var added = 0, skipped = 0;
-      parsed.names.forEach(function (nm) {
-        if (C.findRack(room, nm)) skipped++;
-        else { C.addRack(room, nm); added++; }
-      });
-      if (added) { saveStore(); renderRoom(room.id); }
-      toast(t('webRackAdded', { n: added, s: skipped }), !added);
-    }, t('webRackRangeHint'));
-  });
+  $('rmAddRack').addEventListener('click', function () { openAddRackModal(room); });
   $('rmImport').addEventListener('click', function () { openImportWizard(room.id); });
   $('rmExtract').addEventListener('click', openExtractModal);
   $('rmSets').addEventListener('click', function () { openSetsEditor(room.id); });
