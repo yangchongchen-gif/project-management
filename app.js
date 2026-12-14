@@ -2266,6 +2266,7 @@ function openShikraForm(project, site, total) {
     + '<option value="__new__">' + esc(t('webNewLevel')) + '</option></select>'
     + '<input type="text" id="shkRoomName" placeholder="' + esc(t('webNewLevel')) + '" style="display:none"></div>'
     + '<div class="frow"><label>' + esc(t('shkSetSize')) + '</label><input type="number" min="1" value="5" class="inp" id="shkSize"></div>'
+    + '<div class="frow"><label>' + esc(t('elevFldInstallDate')) + '</label><input type="date" class="inp" id="shkDate" value="' + esc(C.today()) + '"></div>'
     + '<div class="mfoot"><button type="button" class="btn ghost" data-close="1">' + esc(t('cancel')) + '</button>'
     + '<span class="spacer"></span>'
     + '<button type="button" class="btn" id="shkGen">' + esc(t('shkGenGroups')) + '</button></div>');
@@ -2287,7 +2288,7 @@ function openShikraForm(project, site, total) {
     var groups = C.shikraGroups(total, start, size).map(function (g) {
       return { start: g.start, size: g.size, roomId: rm.id, marks: {} };
     });
-    openShikraGroups({ project: project, site: site, room: rm, d: d, total: total, groups: groups, sel: {} });
+    openShikraGroups({ project: project, site: site, room: rm, d: d, total: total, groups: groups, sel: {}, date: box.querySelector('#shkDate').value || C.today() });
   });
 }
 function shkRoomsOptions(selId) {
@@ -2429,7 +2430,7 @@ function shkSave() {
       if (mk.aoc) aoc.push({ rack: nm, ru: mk.aocRu || 47 });
       if (mk.bmc) bmc.push({ rack: nm, ru: mk.bmcRu || 45 });
     });
-    room.sets.push({ id: C.uid(), label: g.size + 'RS', size: g.size, members: members, aoc: aoc, bmc: bmc });
+    room.sets.push({ id: C.uid(), label: g.size + 'RS', size: g.size, members: members, aoc: aoc, bmc: bmc, installDate: SHK.date || C.today() });
     totalRacks += members.length;
   });
   saveStore();
@@ -4863,7 +4864,9 @@ function renderSummary() {
   d.rooms.forEach(function (room) {
     if (f.roomId && room.id !== f.roomId) return;
     var cells = (room.floorPlan && room.floorPlan.cells) || {};
-    Object.keys(cells).forEach(function (nm) { if (cells[nm] === 'shikra') shikraList.push(room.name + ' ' + nm); });
+    var shkDates = {};
+    (room.sets || []).forEach(function (st) { if (st.installDate) (st.members || []).forEach(function (nm) { shkDates[nm] = st.installDate; }); });
+    Object.keys(cells).forEach(function (nm) { if (cells[nm] === 'shikra') shikraList.push(room.name + ' ' + nm + (shkDates[nm] ? ' (' + shkDates[nm] + ')' : '')); });
   });
   shikraList.sort();
   var sum = C.summaryFrom(d, recs);

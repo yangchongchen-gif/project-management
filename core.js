@@ -199,6 +199,7 @@
           if (members.length) {
             var st2 = { id: st.id || uid(), label: String(st.label || (members.length + 'RS')), size: Math.max(1, parseInt(st.size, 10) || members.length), members: members };
             /* Shikra AOC/BMC marks ride on the set (rack + RU per marked rack). */
+            if (st.installDate) st2.installDate = String(st.installDate);
             ['aoc', 'bmc'].forEach(function (k) {
               if (Array.isArray(st[k])) {
                 st2[k] = st[k].filter(function (e) { return e && e.rack; }).map(function (e) {
