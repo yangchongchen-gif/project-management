@@ -3078,7 +3078,7 @@ function fpShowInfo(room, plan, wrap, cell, name) {
     devs.forEach(function (d) {
       var top = d.ru + (d.u || 1) - 1;
       if (cursor > top) {
-        html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">' + cursor + '</span>'
+        html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">' + (top + 1) + '</span>'
           + '<div class="fp-mini-block">' + (cursor - top > 1 ? 'RU' + (top + 1) + '–' + cursor : 'RU' + cursor) + '</div></div>';
       }
       var ports = [];
@@ -3087,7 +3087,7 @@ function fpShowInfo(room, plan, wrap, cell, name) {
       if (d.bmc) ports.push('BMC: ' + d.bmc);
       C.devPsuFields(d).forEach(function (f, i) { if (d[f]) ports.push('PSU' + i + ': ' + d[f]); });
       var isSw = C.detectFloorCellType([d]) === 'switch';
-      html += '<div class="fp-mini-row"><span class="fp-mini-ru">' + top + '</span>'
+      html += '<div class="fp-mini-row"><span class="fp-mini-ru">' + d.ru + '</span>'
         + '<div class="fp-mini-block' + (isSw ? ' sw' : '') + (d.doneAt ? ' done' : '') + '" style="min-height:' + Math.max(40, (d.u || 1) * 20) + 'px">'
         + '<div><b>RU' + d.ru + ((d.u || 1) > 1 ? '–' + top : '') + '</b> ' + esc(d.model || '')
         + (d.doneAt ? ' <span class="fp-info-done">✓</span>' : '') + '</div>'
@@ -3096,7 +3096,7 @@ function fpShowInfo(room, plan, wrap, cell, name) {
       cursor = Math.min(cursor, d.ru - 1);
     });
     if (cursor >= 1) {
-      html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">' + cursor + '</span>'
+      html += '<div class="fp-mini-row fp-mini-empty"><span class="fp-mini-ru">1</span>'
         + '<div class="fp-mini-block">' + (cursor > 1 ? 'RU1–' + cursor : 'RU1') + '</div></div>';
     }
     html += '</div>';
