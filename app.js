@@ -374,15 +374,15 @@ function wireRail() {
 function gisReady() { return !!(window.google && google.accounts && google.accounts.oauth2); }
 function getStoredToken() {
   try {
-    var o = JSON.parse(sessionStorage.getItem(SS_TOKEN) || 'null');
+    var o = JSON.parse(localStorage.getItem(SS_TOKEN) || 'null');
     if (o && o.token && o.exp > Date.now() + 30000) return o.token;
   } catch (e) { /* ignore */ }
   return '';
 }
 function storeToken(token, expiresInSec) {
-  try { sessionStorage.setItem(SS_TOKEN, JSON.stringify({ token: token, exp: Date.now() + (expiresInSec || 3000) * 1000 })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(SS_TOKEN, JSON.stringify({ token: token, exp: Date.now() + (expiresInSec || 3000) * 1000 })); } catch (e) { /* ignore */ }
 }
-function clearStoredToken() { try { sessionStorage.removeItem(SS_TOKEN); } catch (e) { /* ignore */ } }
+function clearStoredToken() { try { localStorage.removeItem(SS_TOKEN); } catch (e) { /* ignore */ } }
 function ensureTokenClient() {
   if (S.tokenClient || !gisReady() || !WEB_GOOGLE_CLIENT_ID) return S.tokenClient;
   S.tokenClient = google.accounts.oauth2.initTokenClient({
@@ -405,7 +405,9 @@ function ensureTokenClient() {
 function requestToken(interactive) {
   var tc = ensureTokenClient();
   if (!tc) { renderLogin(''); return; }
-  tc.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+  var opts = { prompt: '' };
+  if (S.meta && S.meta.email) opts.hint = S.meta.email;
+  tc.requestAccessToken(opts);
 }
 function signOut() {
   var tok = S.accessToken || getStoredToken();
@@ -477,7 +479,7 @@ function driveCreateFolder() {
 }
 function fetchEmail() {
   return driveJson('/drive/v3/about?fields=user(displayName,emailAddress)').then(function (r) {
-    if (r && r.user && r.user.emailAddress) { S.email = r.user.emailAddress; setSyncStatus(S.syncStatus); }
+    if (r && r.user && r.user.emailAddress) { S.email = r.user.emailAddress; S.meta.email = S.email; saveMeta(); setSyncStatus(S.syncStatus); }
   }).catch(function () { /* email is display-only */ });
 }
 
@@ -1175,7 +1177,12 @@ document.addEventListener('DOMContentLoaded', function () {
     return;
   }
   renderLogin('');
-  var iv2 = setInterval(function () { if (gisReady()) { clearInterval(iv2); ensureTokenClient(); } }, 300);
+  var iv2 = setInterval(function () {
+    if (gisReady()) {
+      clearInterval(iv2); ensureTokenClient();
+      if (S.meta && S.meta.email) requestToken(false);
+    }
+  }, 300);
   setTimeout(function () { clearInterval(iv2); }, 8000);
 });
 
