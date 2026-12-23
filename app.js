@@ -2932,6 +2932,7 @@ function fpEditFormHtml(plan) {
     + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="100" value="' + plan.cols + '" class="inp" id="fpEditCols"></div>'
     + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="100" value="' + plan.rows + '" class="inp" id="fpEditRows"></div>'
     + '<div class="frow"><label>' + esc(t('fpDoor')) + '</label><span class="fp-door-opts">' + fpDoorOptsHtml(plan.door) + '</span></div>'
+    + '<div class="frow"><label>' + esc(t('fpFlipX')) + '</label><label class="fp-flip"><input type="checkbox" id="fpEditFlipX"' + (plan.flipX ? ' checked' : '') + '> A28 \u2026 A1</label></div>'
     + '<button type="button" class="btn" id="fpEditSave">' + esc(t('save')) + '</button> '
     + '<button type="button" class="btn ghost" id="fpEditCancel">' + esc(t('cancel')) + '</button></div>';
 }
@@ -3008,7 +3009,8 @@ function renderFpSection(room) {
       var ri = C.fpRowIndex(ltr);
       html += '<div class="fp-row" data-row="' + esc(ltr) + '">'
         + '<div class="fp-rowlabel" draggable="true" data-rowlabel="' + esc(ltr) + '">' + esc(ltr) + '</div>';
-      for (var c = 0; c < plan.cols; c++) {
+      for (var ci = 0; ci < plan.cols; ci++) {
+        var c = plan.flipX ? (plan.cols - 1 - ci) : ci;
         var nm = C.fpCellName(ri, c);
         var ty = fpCellType(plan, nm);
         html += '<div class="fp-cell fp-' + ty + (S.fpSel[nm] ? ' sel' : '') + '" data-cell="' + esc(nm) + '" data-type="' + ty + '">'
@@ -3149,6 +3151,14 @@ function wireFpSection(room, plan) {
       if (ro) return;
       plan.cols = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditCols').value, 10) || plan.cols));
       plan.rows = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditRows').value, 10) || plan.rows));
+      var newFlip = !!editForm.querySelector('#fpEditFlipX').checked;
+      if (newFlip !== !!plan.flipX) {
+        /* Mirror the door so it stays at the same physical spot relative to the racks. */
+        if (pickedDoor.wall === 'left') pickedDoor.wall = 'right';
+        else if (pickedDoor.wall === 'right') pickedDoor.wall = 'left';
+        else pickedDoor.pos = 1 - pickedDoor.pos;
+      }
+      plan.flipX = newFlip;
       plan.door = pickedDoor;
       plan.links = (plan.links || []).filter(function (pr) {
         return C.fpRowIndex(pr[0]) < plan.rows && C.fpRowIndex(pr[1]) < plan.rows;

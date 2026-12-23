@@ -217,7 +217,7 @@
         var fpCols = Math.max(1, Math.min(100, parseInt(fp.cols, 10) || 0));
         var fpRows = Math.max(1, Math.min(100, parseInt(fp.rows, 10) || 0));
         if (fpCols && fpRows) {
-          var plan = { cols: fpCols, rows: fpRows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [] };
+          var plan = { cols: fpCols, rows: fpRows, door: { wall: 'bottom', pos: 0.28 }, cells: {}, links: [], flipX: !!fp.flipX };
           if (fp.door && ['bottom', 'top', 'left', 'right'].indexOf(fp.door.wall) >= 0) plan.door.wall = fp.door.wall;
           if (fp.door && isFinite(parseFloat(fp.door.pos))) plan.door.pos = Math.max(0, Math.min(1, parseFloat(fp.door.pos)));
           /* Plans saved before v20261208c named rows past Z as [ \\ ] ^ _ ` a...
