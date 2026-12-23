@@ -3114,6 +3114,41 @@ function fpShowInfo(room, plan, wrap, cell, name) {
   if (elevBtn) elevBtn.addEventListener('click', function () { box.hidden = true; openFloatWin(room, [name]); });
 }
 function fpHideInfo() { var box = $('fpInfo'); if (box) box.hidden = true; }
+/* Click a row label: stats for that row — model, U height, count. */
+function fpShowRowStats(room, wrap, label, rowLetter) {
+  var box = $('fpInfo');
+  if (!box) return;
+  var groups = {}, total = 0;
+  (room.racks || []).forEach(function (rk) {
+    var m = /^([A-Za-z]+)\d+$/.exec(rk.name || '');
+    if (!m || m[1].toUpperCase() !== rowLetter) return;
+    (rk.devices || []).forEach(function (d) {
+      var key = (d.model || '') + '|' + (d.u || 1);
+      if (!groups[key]) groups[key] = { model: d.model || '', u: d.u || 1, n: 0 };
+      groups[key].n++; total++;
+    });
+  });
+  var list = Object.keys(groups).map(function (k) { return groups[k]; })
+    .sort(function (a, b) { return b.n - a.n || a.model.localeCompare(b.model); });
+  var html = '<div class="fp-info-head"><b>' + esc(rowLetter) + '</b>'
+    + '<button type="button" class="fp-info-x" data-fpinfoclose="1">✕</button></div>';
+  if (!list.length) {
+    html += '<div class="small">' + esc(t('fpInfoNoDev')) + '</div>';
+  } else {
+    html += '<table class="fp-stat"><thead><tr><th>' + esc(t('fpStatModel')) + '</th><th>' + esc(t('fpStatU')) + '</th><th>' + esc(t('fpStatCount')) + '</th></tr></thead><tbody>';
+    list.forEach(function (g) {
+      html += '<tr><td>' + esc(g.model) + '</td><td>' + g.u + 'U</td><td>' + g.n + '</td></tr>';
+    });
+    html += '</tbody><tfoot><tr><td>' + esc(t('fpStatTotal')) + '</td><td></td><td>' + total + '</td></tr></tfoot></table>';
+  }
+  box.innerHTML = html;
+  box.hidden = false;
+  var wr = wrap.getBoundingClientRect(), cr = label.getBoundingClientRect();
+  box.style.left = Math.min(Math.max(0, wr.width - 360), Math.max(0, cr.left - wr.left)) + 'px';
+  box.style.top = (cr.bottom - wr.top + 4) + 'px';
+  box.querySelector('[data-fpinfoclose]').addEventListener('click', function () { box.hidden = true; });
+}
+
 function wireFpSection(room, plan) {
   var wrap = $('fpWrap');
   if (!wrap) return;
@@ -3213,7 +3248,14 @@ function wireFpSection(room, plan) {
   }
   /* Link rows: drag one row label onto an adjacent row label. */
   wrap.querySelectorAll('.fp-rowlabel').forEach(function (label) {
+    var downX = 0, downY = 0, dragged = false;
+    label.addEventListener('pointerdown', function (e) { downX = e.clientX; downY = e.clientY; dragged = false; });
+    label.addEventListener('click', function (e) {
+      if (dragged || Math.abs(e.clientX - downX) > 5 || Math.abs(e.clientY - downY) > 5) return;
+      fpShowRowStats(room, wrap, label, label.getAttribute('data-rowlabel'));
+    });
     label.addEventListener('dragstart', function (e) {
+      dragged = true;
       e.dataTransfer.setData('text/fp-row', label.getAttribute('data-rowlabel'));
     });
     label.addEventListener('dragover', function (e) { if (!ro) e.preventDefault(); });
@@ -3312,7 +3354,7 @@ function wireFpSection(room, plan) {
     var menu = $('fpMenu');
     if (menu && !menu.hidden && !e.target.closest('#fpMenu') && !e.target.closest('.fp-cell')) menu.hidden = true;
     var info = $('fpInfo');
-    if (info && !info.hidden && !e.target.closest('#fpInfo') && !e.target.closest('.fp-cell')) info.hidden = true;
+    if (info && !info.hidden && !e.target.closest('#fpInfo') && !e.target.closest('.fp-cell') && !e.target.closest('.fp-rowlabel')) info.hidden = true;
   });
   /* Batch bar: set type for all selected, clear, generate elevation. */
   var batch = $('fpBatch');
