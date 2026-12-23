@@ -368,7 +368,7 @@ body.has-rail .topbar { padding-left: 74px; }
 .fp-menu button:hover { background: var(--accent-soft); }
 .fp-menu button.cur { font-weight: 700; color: var(--accent-dark); }
 .fp-door-opts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-.fp-door-opt.cur { background: var(--accent); color: #fff; font-weight: 700; }
+.fp-door-opt.cur, .fp-flip-opt.cur { background: var(--accent); color: #fff; font-weight: 700; }
 .fp-menu .fp-menu-x { text-align: center; color: var(--muted); }
 .fp-batch { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
 .fp-batch[hidden] { display: none; }

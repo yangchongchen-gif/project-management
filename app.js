@@ -2932,7 +2932,7 @@ function fpEditFormHtml(plan) {
     + '<div class="frow"><label>' + esc(t('fpCols')) + '</label><input type="number" min="1" max="100" value="' + plan.cols + '" class="inp" id="fpEditCols"></div>'
     + '<div class="frow"><label>' + esc(t('fpRows')) + '</label><input type="number" min="1" max="100" value="' + plan.rows + '" class="inp" id="fpEditRows"></div>'
     + '<div class="frow"><label>' + esc(t('fpDoor')) + '</label><span class="fp-door-opts">' + fpDoorOptsHtml(plan.door) + '</span></div>'
-    + '<div class="frow"><label>' + esc(t('fpFlipX')) + '</label><label class="fp-flip"><input type="checkbox" id="fpEditFlipX"' + (plan.flipX ? ' checked' : '') + '> A28 \u2026 A1</label></div>'
+    + '<div class="frow"><label></label><button type="button" class="btn ghost sm fp-flip-opt' + (plan.flipX ? ' cur' : '') + '" id="fpEditFlipX" aria-pressed="' + (plan.flipX ? 'true' : 'false') + '">' + esc(t('fpFlipX')) + '</button></div>'
     + '<button type="button" class="btn" id="fpEditSave">' + esc(t('save')) + '</button> '
     + '<button type="button" class="btn ghost" id="fpEditCancel">' + esc(t('cancel')) + '</button></div>';
 }
@@ -3141,6 +3141,13 @@ function wireFpSection(room, plan) {
   var editForm = $('fpEditForm');
   if (editForm) {
     var pickedDoor = { wall: plan.door.wall, pos: plan.door.pos };
+    var pickedFlipX = !!plan.flipX;
+    var flipBtn = editForm.querySelector('#fpEditFlipX');
+    if (flipBtn) flipBtn.addEventListener('click', function () {
+      pickedFlipX = !pickedFlipX;
+      flipBtn.classList.toggle('cur', pickedFlipX);
+      flipBtn.setAttribute('aria-pressed', pickedFlipX ? 'true' : 'false');
+    });
     editForm.querySelectorAll('.fp-door-opt').forEach(function (b) {
       b.addEventListener('click', function () {
         pickedDoor = { wall: b.getAttribute('data-wall'), pos: parseFloat(b.getAttribute('data-pos')) };
@@ -3151,7 +3158,7 @@ function wireFpSection(room, plan) {
       if (ro) return;
       plan.cols = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditCols').value, 10) || plan.cols));
       plan.rows = Math.max(1, Math.min(100, parseInt(editForm.querySelector('#fpEditRows').value, 10) || plan.rows));
-      var newFlip = !!editForm.querySelector('#fpEditFlipX').checked;
+      var newFlip = pickedFlipX;
       if (newFlip !== !!plan.flipX) {
         /* Mirror the door so it stays at the same physical spot relative to the racks. */
         if (pickedDoor.wall === 'left') pickedDoor.wall = 'right';
